@@ -1,0 +1,212 @@
+use std::path::PathBuf;
+
+pub fn root() -> PathBuf {
+    dirs::data_dir().unwrap_or_else(|| PathBuf::from(".")).join(".mineshire")
+}
+
+pub fn servers_dir() -> PathBuf {
+    root().join("servers")
+}
+
+pub fn server_dir(id: &str) -> PathBuf {
+    servers_dir().join(id)
+}
+
+pub fn java_dir(major: u32) -> PathBuf {
+    root().join("java").join(major.to_string())
+}
+
+pub fn game_dir() -> PathBuf {
+    root().join("game")
+}
+
+pub fn instance_dir(id: &str) -> PathBuf {
+    root().join("instances").join(id)
+}
+
+pub fn cache_dir() -> PathBuf {
+    root().join("cache")
+}
+
+pub fn backups_dir() -> PathBuf {
+    root().join("backups")
+}
+
+pub fn playit_dir() -> PathBuf {
+    root().join("playit")
+}
+
+pub fn playit_bin() -> PathBuf {
+    if cfg!(windows) {
+        playit_dir().join("playitd.exe")
+    } else {
+        playit_dir().join("playit")
+    }
+}
+
+pub fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+pub fn stays_inside(base: &std::path::Path, path: &std::path::Path) -> Result<(), String> {
+    let Ok(root) = base.canonicalize() else { return Ok(()) };
+    let Some(existing) = path.ancestors().find(|p| p.symlink_metadata().is_ok()) else { return Ok(()) };
+    let Ok(real) = existing.canonicalize() else {
+        return Err("That path is a broken shortcut, so Mineshire won’t write through it.".into());
+    };
+    if real.starts_with(&root) {
+        Ok(())
+    } else {
+        Err("That path leads outside the server folder through a shortcut, so Mineshire won’t touch it.".into())
+    }
+}
+
+pub fn inside(base: &std::path::Path, relative: &str) -> Result<PathBuf, String> {
+    let path = std::path::Path::new(relative);
+    let safe = path
+        .components()
+        .all(|c| matches!(c, std::path::Component::Normal(_)));
+    if relative.is_empty() || !safe {
+        return Err(format!("“{relative}” is not a valid path inside the server folder."));
+    }
+    Ok(base.join(path))
+}
+
+pub fn read_own(path: &std::path::Path) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let refused = || "That file is a shortcut to somewhere else, so Mineshire won’t use it.".to_string();
+    let mut file = std::fs::File::open(path).map_err(|e| format!("The file couldn’t be read: {e}"))?;
+    let named = std::fs::symlink_metadata(path).map_err(|e| format!("The file couldn’t be read: {e}"))?;
+    if named.file_type().is_symlink() {
+        return Err(refused());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let opened = file.metadata().map_err(|e| format!("The file couldn’t be read: {e}"))?;
+        if (opened.dev(), opened.ino()) != (named.dev(), named.ino()) {
+            return Err(refused());
+        }
+    }
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).map_err(|e| format!("The file couldn’t be read: {e}"))?;
+    Ok(bytes)
+}
+
+pub fn replace_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let count = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let part = path.with_file_name(format!(".{name}.{}-{count}.part", crate::runtime::now_ms()));
+    let mut file = std::fs::File::create_new(&part)?;
+    let written = (|| {
+        if let Ok(old) = std::fs::symlink_metadata(path) {
+            if old.is_file() {
+                file.set_permissions(old.permissions())?;
+            }
+        }
+        file.write_all(bytes)?;
+        drop(file);
+        std::fs::rename(&part, path)
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    written
+}
+
+fn retry_remove(dir: &std::path::Path, tries: u32) -> std::io::Result<()> {
+    let gone = |result: &std::io::Result<()>| match result {
+        Ok(()) => true,
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    };
+    let mut result = std::fs::remove_dir_all(dir);
+    for _ in 1..tries {
+        if gone(&result) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        result = std::fs::remove_dir_all(dir);
+    }
+    if gone(&result) {
+        Ok(())
+    } else {
+        result
+    }
+}
+
+pub fn remove_dir(dir: &std::path::Path) -> std::io::Result<()> {
+    if !dir.exists() {
+        return Ok(());
+    }
+    let name = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let aside = dir.with_file_name(format!("{name}.deleting"));
+    let _ = retry_remove(&aside, 1);
+    for _ in 0..8 {
+        if std::fs::rename(dir, &aside).is_ok() {
+            let _ = retry_remove(&aside, 20);
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    retry_remove(dir, 8)
+}
+
+fn holds_no_files(dir: &std::path::Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else { return false };
+    entries.flatten().all(|e| e.file_type().is_ok_and(|t| t.is_dir() && holds_no_files(&e.path())))
+}
+
+pub fn sweep_servers() {
+    let Ok(entries) = std::fs::read_dir(servers_dir()) else { return };
+    for entry in entries.flatten() {
+        let (path, name) = (entry.path(), entry.file_name().to_string_lossy().to_string());
+        let empty_shell = valid_id(&name) && path.is_dir() && !path.join("server.json").exists() && holds_no_files(&path);
+        if name.ends_with(".deleting") || empty_shell {
+            let _ = retry_remove(&path, 4);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_is_removed_by_name_and_a_stray_deleting_folder_is_finished() {
+        let base = std::env::temp_dir().join("mineshire-remove-dir-test");
+        let _ = std::fs::remove_dir_all(&base);
+        let gone = base.join("one");
+        std::fs::create_dir_all(gone.join("world").join("region")).unwrap();
+        std::fs::write(gone.join("world").join("level.dat"), b"x").unwrap();
+        std::fs::create_dir_all(base.join("two.deleting")).unwrap();
+        assert!(remove_dir(&gone).is_ok());
+        assert!(!gone.exists() && !base.join("one.deleting").exists());
+        assert!(remove_dir(&base.join("never-existed")).is_ok());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn only_folders_without_files_count_as_empty() {
+        let base = std::env::temp_dir().join("mineshire-holds-no-files-test");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("a").join("b")).unwrap();
+        assert!(holds_no_files(&base));
+        std::fs::write(base.join("a").join("b").join("keep.txt"), b"x").unwrap();
+        assert!(!holds_no_files(&base));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_new_file_in_a_real_folder_is_fine_and_a_path_outside_is_not() {
+        let base = std::env::temp_dir().join("mineshire-stays-inside-test");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("a")).unwrap();
+        assert!(stays_inside(&base, &base.join("a").join("new").join("file.txt")).is_ok());
+        assert!(stays_inside(&base, &base.join("..").join("elsewhere")).is_err());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}
