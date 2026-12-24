@@ -133,7 +133,8 @@ async fn fetch(url: &str, dest: &Path, host: &str, want: Option<&Checksum>, mut 
     }
     let part = partial(dest);
     let total = response.content_length().unwrap_or(0);
-    let mut out = tokio::fs::File::create(&part).await.map_err(|e| e.to_string())?;
+    let _ = fs::remove_file(&part);
+    let mut out = tokio::fs::File::create_new(&part).await.map_err(|e| e.to_string())?;
     let mut stream = response.bytes_stream();
     let (mut done, mut last) = (0u64, Instant::now());
     let mut hasher = want.map(|w| w.hasher());
@@ -214,6 +215,9 @@ fn extract(zip: &mut zip::ZipArchive<fs::File>, into: &Path) -> Result<(), Strin
         }
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent).map_err(fail)?;
+        }
+        if fs::symlink_metadata(&target).is_ok_and(|m| !m.is_file()) {
+            fs::remove_file(&target).map_err(fail)?;
         }
         let mut out = fs::File::create(&target).map_err(fail)?;
         copy_entry(&mut entry, &mut out).map_err(fail)?;

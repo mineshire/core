@@ -41,7 +41,7 @@ fn file(args: &Value) -> Result<std::path::PathBuf, String> {
 }
 
 fn get(args: &Value) -> Result<Value, String> {
-    let body = std::fs::read_to_string(file(args)?).map_err(|_| "This server has no server.properties yet. Start it once.".to_string())?;
+    let body = crate::paths::read_own_text(&file(args)?).ok_or("This server has no server.properties yet. Start it once.")?;
     let mut all = Map::new();
     for line in body.lines().filter(|l| !l.trim_start().starts_with('#')) {
         if let Some((key, value)) = line.split_once(['=', ':']) {

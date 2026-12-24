@@ -1,10 +1,23 @@
 use super::*;
 
 const STOP_GRACE: Duration = Duration::from_secs(45);
+const ALL_GRACE: Duration = Duration::from_secs(50);
+
+static CLOSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(super) fn closing() -> bool {
+    CLOSING.load(Ordering::Relaxed)
+}
+
+pub fn close() {
+    CLOSING.store(true, Ordering::Relaxed);
+    stop_all();
+}
 
 pub fn stop(id: &str) -> Result<(), String> {
     let slot = Runtime::global().slot(id);
     if slot.status() == Status::Stopped {
+        *slot.stop_requested.lock().unwrap_or_else(|p| p.into_inner()) = true;
         return Ok(());
     }
     if slot.status() == Status::Starting {
@@ -54,13 +67,12 @@ pub fn stop_all() {
     let running: Vec<String> = Runtime::global()
         .states()
         .into_iter()
-        .filter(|l| l.status != Status::Stopped)
         .map(|l| l.id)
         .collect();
     for id in &running {
         let _ = stop(id);
     }
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = Instant::now() + ALL_GRACE;
     while Instant::now() < deadline
         && running
             .iter()

@@ -92,12 +92,18 @@ fn yes() -> bool {
 
 const FILE: &str = "server.json";
 
+static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+pub fn turn() -> std::sync::MutexGuard<'static, ()> {
+    TURN.lock().unwrap_or_else(|p| p.into_inner())
+}
+
 pub fn read(id: &str) -> Result<ServerMeta, String> {
     if !paths::valid_id(id) {
         return Err("Unknown server.".into());
     }
     let path = paths::server_dir(id).join(FILE);
-    let text = fs::read_to_string(&path).map_err(|_| "That server no longer exists.".to_string())?;
+    let text = paths::read_own_text(&path).ok_or("That server no longer exists.")?;
     let meta: ServerMeta = serde_json::from_str(&text).map_err(|e| format!("The settings of this server are damaged: {e}"))?;
     Ok(ServerMeta { id: id.to_string(), ..meta })
 }
@@ -110,7 +116,7 @@ pub fn write(meta: &ServerMeta) -> Result<(), String> {
 }
 
 fn follow_properties(meta: &mut ServerMeta) {
-    let text = fs::read_to_string(paths::server_dir(&meta.id).join("server.properties")).unwrap_or_default();
+    let text = paths::read_own_text(&paths::server_dir(&meta.id).join("server.properties")).unwrap_or_default();
     for line in text.lines() {
         let line = line.trim();
         if line.starts_with('#') {

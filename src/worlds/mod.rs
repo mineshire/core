@@ -38,7 +38,7 @@ fn dir(id: &str) -> Result<PathBuf, String> {
 }
 
 pub fn active_name(id: &str) -> Result<String, String> {
-    let text = fs::read_to_string(dir(id)?.join("server.properties")).unwrap_or_default();
+    let text = paths::read_own_text(&dir(id)?.join("server.properties")).unwrap_or_default();
     for line in text.lines() {
         let line = line.trim();
         if line.starts_with('#') {
@@ -61,11 +61,11 @@ fn dir_size(dir: &Path) -> u64 {
     while let Some(next) = stack.pop() {
         let Ok(entries) = fs::read_dir(&next) else { continue };
         for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push(path);
+            let Ok(meta) = entry.metadata() else { continue };
+            if meta.is_dir() {
+                stack.push(entry.path());
             } else {
-                size += entry.metadata().map(|m| m.len()).unwrap_or(0);
+                size += meta.len();
             }
         }
     }
@@ -165,10 +165,12 @@ pub fn configure_new(id: &str, level_type: &str, seed: &str, running: bool) -> R
     if seed.len() > 128 || seed.contains(['\n', '\r', '=']) {
         return Err("That seed can’t be used.".into());
     }
+    let _kept = crate::runtime::reserve(id)?;
     let name = active_name(id)?;
     plain(&name)?;
     let base = dir(id)?;
     let folder = base.join(&name);
+    paths::stays_inside(&base, &folder)?;
     for extra in dimensions_of(&base, &name) {
         fs::remove_dir_all(&extra).map_err(|e| format!("The world couldn’t be cleared: {e}"))?;
     }

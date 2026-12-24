@@ -52,7 +52,7 @@ pub fn read_log(id: &str, relative: &str) -> Result<Vec<String>, String> {
         return Err("Only logs and crash reports can be opened here.".into());
     }
     let path = resolve(id, relative)?;
-    let file = fs::File::open(&path).map_err(|_| "That log doesn’t exist any more.".to_string())?;
+    let file = path.canonicalize().and_then(|real| crate::paths::open_own(&real)).map_err(|_| "That log doesn’t exist any more.".to_string())?;
     let mut bytes = Vec::new();
     if relative.ends_with(".gz") {
         flate2::read::GzDecoder::new(file)

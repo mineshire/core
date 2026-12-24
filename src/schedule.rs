@@ -93,6 +93,7 @@ pub fn list(server_id: &str) -> Result<Vec<Schedule>, String> {
 
 pub fn set(server_id: &str, entry: Schedule) -> Result<Vec<Schedule>, String> {
     valid(&entry)?;
+    let _turn = meta::turn();
     let mut server = meta::read(server_id)?;
     if server.edition == "bedrock" && matches!(entry.action.as_str(), "save" | "world-backup") {
         return Err("A Bedrock server can’t save or back up its world on a schedule. Plan a full backup instead.".into());
@@ -107,6 +108,7 @@ pub fn set(server_id: &str, entry: Schedule) -> Result<Vec<Schedule>, String> {
 }
 
 pub fn delete(server_id: &str, schedule_id: &str) -> Result<Vec<Schedule>, String> {
+    let _turn = meta::turn();
     let mut server = meta::read(server_id)?;
     server.schedules.retain(|s| s.id != schedule_id);
     meta::write(&server)?;

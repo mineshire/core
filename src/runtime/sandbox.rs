@@ -100,7 +100,7 @@ fn program() -> Option<PathBuf> {
     }
 }
 
-pub(super) fn command(program_path: &Path, args: &[String], dir: &Path) -> (Command, bool) {
+pub(crate) fn command(program_path: &Path, args: &[String], dir: &Path) -> (Command, bool) {
     match program() {
         Some(bwrap) => {
             let mut command = Command::new(bwrap);

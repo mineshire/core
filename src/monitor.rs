@@ -84,6 +84,7 @@ pub fn react(slot: &Arc<Slot>, meta: &ServerMeta, raw: &str) {
 }
 
 fn first_run_setup(slot: &Arc<Slot>, meta: &ServerMeta) {
+    let _turn = meta::turn();
     let Ok(mut current) = meta::read(&meta.id) else {
         return;
     };

@@ -160,6 +160,7 @@ pub(crate) async fn apply_steps(
         match step {
             Step::Download { url, file, label, sha1, sha256 } => {
                 let dest = paths::inside(dir, file)?;
+                paths::stays_inside(dir, &dest)?;
                 let want = download::Checksum::from_options(sha1.as_deref(), sha256.as_deref())?;
                 download::file_checked(label, url, &dest, want.as_ref(), |f| tell(n, label, f)).await?;
             }
@@ -199,6 +200,7 @@ pub(crate) async fn apply_steps(
 fn write_files(dir: &std::path::Path, files: &[FileSpec]) -> Result<(), String> {
     for file in files {
         let path = paths::inside(dir, &file.path)?;
+        paths::stays_inside(dir, &path)?;
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
@@ -244,9 +246,16 @@ fn run_until_done(mut command: Command, id: &str) -> std::io::Result<Option<Outp
 
 pub(crate) async fn run_java(java: std::path::PathBuf, args: Vec<String>, dir: std::path::PathBuf, label: &str, id: String) -> Result<(), String> {
     let output = crate::rt::spawn_blocking(move || {
-        let mut command = Command::new(java);
-        command.args(args).current_dir(dir);
-        run_until_done(command, &id)
+        let home = dir.join(".installer-home");
+        let _ = paths::remove_dir(&home);
+        let (mut command, sandboxed) = super::runtime::sandbox::command(&java, &args, &dir);
+        command.current_dir(&dir);
+        if sandboxed {
+            command.env("JAVA_TOOL_OPTIONS", format!("-Duser.home={}", home.display()));
+        }
+        let output = run_until_done(command, &id);
+        let _ = paths::remove_dir(&home);
+        output
     })
     .await
     .map_err(|e| e.to_string())?
@@ -292,6 +301,31 @@ mod excerpt_tests {
     fn other_installers_are_read_from_the_tail() {
         let text = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight";
         assert_eq!(failure_excerpt(text), "three\nfour\nfive\nsix\nseven\neight");
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod sandbox_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    #[ignore]
+    fn an_installer_changes_only_the_server_folder() {
+        let dir = paths::server_dir("installer-e2e1");
+        fs::create_dir_all(&dir).unwrap();
+        let outside = paths::root().join("reeve.json");
+        fs::write(&outside, "secret-token").unwrap();
+        let program = dir.join("fake-java.sh");
+        fs::write(&program, "#!/bin/sh\ncat ../../reeve.json > seen.txt 2>/dev/null\necho x > ../../reeve.json\necho \"$JAVA_TOOL_OPTIONS\" > options.txt\nexit 0\n").unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        crate::runtime::sandbox::enable(true);
+        assert_eq!(crate::runtime::sandbox::state()["on"], true, "{}", crate::runtime::sandbox::state());
+        crate::rt::block_on(run_java(program, Vec::new(), dir.clone(), "Test", "installer-e2e1".into())).unwrap();
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "secret-token");
+        assert_eq!(fs::read_to_string(dir.join("seen.txt")).unwrap(), "");
+        assert!(fs::read_to_string(dir.join("options.txt")).unwrap().contains(".installer-home"));
+        fs::remove_dir_all(dir).unwrap();
     }
 }
 

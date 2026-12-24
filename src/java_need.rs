@@ -38,7 +38,7 @@ fn main_class_java(zip: &mut zip::ZipArchive<fs::File>) -> Option<u32> {
 }
 
 pub fn jar_java(path: &Path) -> Option<u32> {
-    let mut zip = zip::ZipArchive::new(fs::File::open(path).ok()?).ok()?;
+    let mut zip = zip::ZipArchive::new(path.is_file().then(|| fs::File::open(path).ok()).flatten()?).ok()?;
     let main = main_class_java(&mut zip);
     let spread = spread_java(&mut zip);
     main.into_iter().chain(spread).max()
@@ -99,8 +99,7 @@ pub async fn mojang_majors() -> Result<Vec<u32>, String> {
 }
 
 pub async fn raise_for_addons(id: &str) -> Result<Option<u32>, String> {
-    let mut server = meta::read(id)?;
-    let Some(current) = server.java_major else { return Ok(None) };
+    let Some(current) = meta::read(id)?.java_major else { return Ok(None) };
     let owned = id.to_string();
     let need = crate::rt::spawn_blocking(move || addons_need(&owned)).await.map_err(|e| e.to_string())?;
     let Some(need) = need.filter(|n| *n > current) else { return Ok(None) };
@@ -108,6 +107,8 @@ pub async fn raise_for_addons(id: &str) -> Result<Option<u32>, String> {
     if target <= current {
         return Ok(None);
     }
+    let _turn = meta::turn();
+    let mut server = meta::read(id)?;
     server.java_major = Some(target);
     meta::write(&server)?;
     Ok(Some(target))

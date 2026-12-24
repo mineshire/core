@@ -68,6 +68,40 @@ fn saving_a_file_keeps_who_may_read_it() {
     assert_eq!(fs::read_dir(&folder.0).unwrap().count(), 1);
 }
 
+#[cfg(unix)]
+#[test]
+fn links_and_pipes_a_plugin_left_are_not_followed() {
+    use mineshire_core::{ops, transfer, worlds};
+    let server = server("zz-safety-reads", "zz-safety-reads");
+    let outside = temp("reads");
+    fs::write(outside.0.join("secret"), "token").unwrap();
+    fs::create_dir_all(outside.0.join("world")).unwrap();
+    fs::write(outside.0.join("world").join("level.dat"), "keep").unwrap();
+    std::os::unix::fs::symlink(outside.0.join("secret"), server.0.join("server-icon.png")).unwrap();
+    std::os::unix::fs::symlink(outside.0.join("world"), server.0.join("world")).unwrap();
+    assert!(std::process::Command::new("mkfifo").arg(server.0.join("pipe")).status().unwrap().success());
+
+    assert_eq!(ops::icon("zz-safety-reads"), None);
+    assert!(worlds::configure_new("zz-safety-reads", "normal", "", false).is_err());
+    assert_eq!(fs::read_to_string(outside.0.join("world").join("level.dat")).unwrap(), "keep");
+
+    let sent = transfer::pack(&[server.0.to_string_lossy().into_owned()]).unwrap();
+    let packed = zip::ZipArchive::new(fs::File::open(transfer::outgoing(&sent.token).unwrap()).unwrap()).unwrap();
+    assert!(packed.file_names().any(|name| name.ends_with("/server.json")));
+    assert!(!packed.file_names().any(|name| name.contains("pipe") || name.contains("icon") || name.contains("level.dat")));
+    transfer::discard(&sent.token).unwrap();
+}
+
+#[test]
+fn settings_that_are_not_utf8_are_kept() {
+    let folder = temp("latin");
+    let file = folder.0.join("server.properties");
+    fs::write(&file, b"motd=caf\xe9\nmax-players=5\n").unwrap();
+    propfile::set(&file, &[("max-players", "9")]).unwrap();
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(text.contains("motd=caf") && text.contains("max-players=9"), "{text}");
+}
+
 #[test]
 fn a_zip_that_lies_about_its_size_is_stopped() {
     let folder = temp("zip");

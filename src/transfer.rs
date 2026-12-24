@@ -12,6 +12,7 @@ use super::{download, paths, zipfiles};
 const PREFIX: &str = "upload:";
 const PIECE: usize = 480 * 1024;
 const STALE: Duration = Duration::from_secs(24 * 60 * 60);
+const MOST_OUTGOING: usize = 12;
 const LARGEST: u64 = 64 * 1024 * 1024 * 1024;
 
 #[derive(Serialize)]
@@ -60,6 +61,14 @@ fn sweep(side: Side) {
     }
 }
 
+fn room() -> Result<(), String> {
+    sweep(Side::Outgoing);
+    if fs::read_dir(folder(Side::Outgoing)).into_iter().flatten().count() >= MOST_OUTGOING {
+        return Err("Too many files are waiting to be downloaded here. Finish the other downloads, or try again tomorrow.".into());
+    }
+    Ok(())
+}
+
 pub fn fresh_token() -> String {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     format!("{:x}-{:x}-{:x}", super::runtime::now_ms(), std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed))
@@ -96,7 +105,7 @@ pub fn pack(sources: &[String]) -> Result<Packed, String> {
         names.push(name);
     }
 
-    sweep(Side::Outgoing);
+    room()?;
     fs::create_dir_all(folder(Side::Outgoing)).map_err(|e| format!("The files couldn’t be packed: {e}"))?;
     let token = fresh_token();
     let target = archive(Side::Outgoing, &token)?;
@@ -165,7 +174,7 @@ pub fn discard(token: &str) -> Result<(), String> {
 }
 
 pub fn reserve() -> Result<(String, PathBuf), String> {
-    sweep(Side::Outgoing);
+    room()?;
     fs::create_dir_all(folder(Side::Outgoing)).map_err(|e| format!("There is no room to prepare the file: {e}"))?;
     let token = fresh_token();
     let target = archive(Side::Outgoing, &token)?;

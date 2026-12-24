@@ -52,7 +52,7 @@ pub fn check_write(id: &str, relative: &str, content: &str) -> Result<(), String
         return Err(REFUSED.into());
     }
     if holds_restart_script(relative) {
-        let old = fs::read_to_string(super::resolve(id, relative)?).unwrap_or_default();
+        let old = super::resolve(id, relative)?.canonicalize().ok().and_then(|real| crate::paths::read_own_text(&real)).unwrap_or_default();
         if changes_restart_script(&old, content) {
             return Err(REFUSED.into());
         }

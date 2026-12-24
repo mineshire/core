@@ -65,13 +65,16 @@ impl<F: Fn(f64)> Read for Counted<'_, F> {
 
 fn write_zip(pipe: Pipe, folder: &Path, files: &[PathBuf], tell: &impl Fn(f64)) -> Result<Pipe, String> {
     let fail = |e: String| format!("The backup couldn’t be packed: {e}");
+    if !folder.is_dir() {
+        return Err(fail("the server folder is gone".into()));
+    }
     let total = files.iter().filter_map(|path| fs::metadata(path).ok()).map(|meta| meta.len()).sum();
     let (mut done, mut told) = (0u64, 0.0);
     let mut zip = zip::ZipWriter::new_stream(pipe);
     let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     for path in files {
         let relative = path.strip_prefix(folder).map_err(|e| fail(e.to_string()))?.to_string_lossy().replace('\\', "/");
-        let input = fs::File::open(path).map_err(|e| fail(e.to_string()))?;
+        let Some(input) = crate::paths::open_if_there(path).map_err(|e| fail(e.to_string()))? else { continue };
         let large = input.metadata().map(|m| m.len() > u64::from(u32::MAX)).unwrap_or(false);
         zip.start_file(&relative, options.large_file(large)).map_err(|e| fail(e.to_string()))?;
         let mut counted = Counted { input, done: &mut done, told: &mut told, total, tell };

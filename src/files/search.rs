@@ -64,10 +64,10 @@ pub fn search(id: &str, query: &str) -> Result<Vec<SearchHit>, String> {
                 continue;
             }
             let ext = name.rsplit_once('.').map_or(String::new(), |(_, e)| e.to_lowercase());
-            if meta.file_type().is_symlink() || NOT_TEXT.contains(&ext.as_str()) || meta.len() > MAX_TEXT_BYTES || meta.len() == 0 {
+            if !meta.is_file() || NOT_TEXT.contains(&ext.as_str()) || meta.len() > MAX_TEXT_BYTES || meta.len() == 0 {
                 continue;
             }
-            let Ok(bytes) = fs::read(&path) else { continue };
+            let Ok(bytes) = crate::paths::read_up_to(&path, MAX_TEXT_BYTES) else { continue };
             if bytes[..bytes.len().min(4096)].contains(&0) {
                 continue;
             }

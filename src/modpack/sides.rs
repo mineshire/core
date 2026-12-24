@@ -7,7 +7,7 @@ use super::FetchFile;
 const MAX_DESCRIPTOR: u64 = 1024 * 1024;
 
 fn descriptor(jar: &Path, name: &str) -> Option<serde_json::Value> {
-    let mut archive = zip::ZipArchive::new(fs::File::open(jar).ok()?).ok()?;
+    let mut archive = zip::ZipArchive::new(crate::paths::open_own(jar).ok()?).ok()?;
     let entry = archive.by_name(name).ok()?;
     let mut text = String::new();
     entry.take(MAX_DESCRIPTOR).read_to_string(&mut text).ok()?;

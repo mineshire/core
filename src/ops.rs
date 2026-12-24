@@ -27,6 +27,7 @@ pub fn is_running(id: &str) -> Result<bool, String> {
 }
 
 pub fn update(id: &str, patch: ServerPatch) -> Result<(), String> {
+    let _turn = meta::turn();
     let mut server = meta::read(id)?;
     if let Some(name) = patch.name {
         let name = name.trim().to_string();
@@ -73,26 +74,31 @@ pub fn pending_settings_done(id: &str, files: &[String]) -> Result<(), String> {
     if is_running(id)? {
         return Err("Stop the server first.".into());
     }
+    let _turn = crate::meta::turn();
     let mut server = crate::meta::read(id)?;
     server.pending_setup.settings.retain(|setting| !files.contains(&setting.file));
     crate::meta::write(&server)
 }
 
 pub fn set_pinned(id: &str, pinned: bool) -> Result<(), String> {
+    let _turn = meta::turn();
     let mut server = meta::read(id)?;
     server.pinned = pinned;
     meta::write(&server)
 }
 
+const MOST_ICON: u64 = 4 * 1024 * 1024;
+
 pub fn icon(id: &str) -> Option<String> {
     if !paths::valid_id(id) {
         return None;
     }
-    let bytes = fs::read(paths::server_dir(id).join("server-icon.png")).ok()?;
+    let bytes = paths::read_up_to(&paths::server_dir(id).join("server-icon.png"), MOST_ICON).ok()?;
     Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
 pub fn set_icon(id: &str, png: Option<String>) -> Result<(), String> {
+    let _turn = meta::turn();
     let mut server = meta::read(id)?;
     let file = paths::server_dir(id).join("server-icon.png");
     match png.filter(|p| !p.is_empty()) {
@@ -122,6 +128,7 @@ pub async fn delete(id: String) -> Result<(), String> {
     if crate::cloud::busy(&id) {
         return Err("This server is being backed up. Delete it when the backup is done.".into());
     }
+    let _kept = crate::runtime::reserve(&id)?;
     let dir = paths::server_dir(&id);
     download::server_leaving(&id);
     let removed = crate::rt::spawn_blocking(move || paths::remove_dir(&dir)).await.map_err(|e| e.to_string())?;
@@ -145,9 +152,11 @@ pub fn set_backup_keep(id: &str, keep: Option<u32>) -> Result<Option<u32>, Strin
             return Err("Keep between 1 and 50 backups.".into());
         }
     }
+    let turn = meta::turn();
     let mut server = meta::read(id)?;
     server.backup_keep = keep;
     meta::write(&server)?;
+    drop(turn);
     backups::prune(id, None);
     Ok(keep)
 }

@@ -1,6 +1,6 @@
 [package]
 name = "mineshire-core"
-version = "26.1224.1"
+version = "26.1224.2"
 description = "The part of Mineshire that runs servers, shared by the launcher and Reeve"
 edition = "2021"
 rust-version = "1.82"
@@ -26,3 +26,6 @@ regex = "1"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 crc32fast = "1"
 ed25519-dalek = "2"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

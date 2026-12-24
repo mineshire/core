@@ -61,7 +61,7 @@ fn level_type_of(settings: Option<&Tag>) -> Option<String> {
 }
 
 pub fn details_of(folder: &Path) -> Option<Details> {
-    let bytes = fs::read(folder.join("level.dat")).ok()?;
+    let bytes = paths::read_own(&folder.join("level.dat")).ok()?;
     let root = Tag::Compound(nbt::read_gzip(&bytes).ok()?);
     let data = root.get("Data")?;
     let settings = data.get("WorldGenSettings");

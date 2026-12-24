@@ -121,6 +121,7 @@ pub fn extract_overrides_listed(archive: &Path, into: &Path, folders: &[String])
                 continue;
             }
             let dest = paths::inside(into, relative)?;
+            paths::stays_inside(into, &dest)?;
             if let Some(parent) = dest.parent() {
                 fs::create_dir_all(parent).map_err(|e| e.to_string())?;
             }
@@ -154,6 +155,7 @@ async fn fetch_one(dir: PathBuf, file: FetchFile, group: Option<u64>) -> Result<
         return Err(format!("“{}” points at a host Mineshire doesn’t download from.", file.path));
     }
     let dest = paths::inside(&dir, &file.path)?;
+    paths::stays_inside(&dir, &dest)?;
     let want = download::Checksum::from_options(file.sha1.as_deref(), file.sha256.as_deref())?;
     let mut last = String::new();
     for _ in 0..2 {

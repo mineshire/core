@@ -84,13 +84,17 @@ fn spawn(root: &Tag) -> Option<Place> {
     })
 }
 
+fn plain_uuid(uuid: &str) -> bool {
+    (32..=36).contains(&uuid.len()) && uuid.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+}
+
 fn uuid_of(id: &str, name: &str) -> Option<String> {
     let dir = paths::server_dir(id);
     for file in ["usercache.json", "ops.json", "whitelist.json", "banned-players.json"] {
-        let Ok(text) = fs::read_to_string(dir.join(file)) else { continue };
+        let Some(text) = paths::read_own_text(&dir.join(file)) else { continue };
         let Ok(list) = serde_json::from_str::<Vec<serde_json::Value>>(&text) else { continue };
         let found = list.iter().find(|p| p["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(name)));
-        if let Some(uuid) = found.and_then(|p| p["uuid"].as_str()) {
+        if let Some(uuid) = found.and_then(|p| p["uuid"].as_str()).filter(|u| plain_uuid(u)) {
             return Some(uuid.to_string());
         }
     }
@@ -102,15 +106,14 @@ pub fn known(id: &str) -> Result<Vec<String>, String> {
         return Err("Unknown server.".into());
     }
     let dir = paths::server_dir(id);
-    let Ok(world) = worlds::active_name(id) else { return Ok(Vec::new()) };
-    let world = dir.join(world);
+    let Some(world) = world_dir(id) else { return Ok(Vec::new()) };
     let Some(saves) = ["playerdata", "players/data"].iter().map(|d| world.join(d)).find(|p| p.is_dir()) else {
         return Ok(Vec::new());
     };
 
     let mut names = std::collections::HashMap::new();
     for file in ["usercache.json", "ops.json", "whitelist.json", "banned-players.json"] {
-        let Ok(text) = fs::read_to_string(dir.join(file)) else { continue };
+        let Some(text) = paths::read_own_text(&dir.join(file)) else { continue };
         let Ok(list) = serde_json::from_str::<Vec<serde_json::Value>>(&text) else { continue };
         for p in &list {
             if let (Some(uuid), Some(name)) = (p["uuid"].as_str(), p["name"].as_str()) {
@@ -162,7 +165,7 @@ pub fn info(id: &str, name: &str) -> Result<PlayerInfo, String> {
     let mut info = PlayerInfo { uuid: uuid.clone(), ..PlayerInfo::default() };
     let Some(path) = uuid.as_deref().and_then(|u| save_file(id, u)) else { return Ok(info) };
 
-    let bytes = fs::read(&path).map_err(|e| format!("The player’s save file couldn’t be read: {e}"))?;
+    let bytes = paths::read_own(&path)?;
     let root = Tag::Compound(nbt::read_gzip(&bytes)?);
 
     info.has_data = true;

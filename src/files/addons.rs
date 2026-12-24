@@ -187,10 +187,10 @@ pub fn hash_addons(id: &str, folder: &str, names: &[String]) -> Result<Vec<JarHa
     let found = in_parallel(names, |name| {
         let path = dir.join(name);
         if path.is_dir() {
-            let meta = fs::read(path.join("pack.mcmeta")).ok()?;
+            let meta = paths::read_own(&path.join("pack.mcmeta")).ok()?;
             return Some(JarHash { size: folder_size(&path), name: name.to_string(), sha1: hash(&meta), version: None, fingerprint: None });
         }
-        if fs::metadata(&path).ok()?.len() > MAX_HASH_BYTES {
+        if !path.is_file() || fs::metadata(&path).ok()?.len() > MAX_HASH_BYTES {
             return None;
         }
         let bytes = fs::read(&path).ok()?;

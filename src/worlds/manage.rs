@@ -10,6 +10,7 @@ pub(super) fn folders_of(base: &Path, name: &str) -> Vec<(String, PathBuf)> {
 }
 
 pub(super) fn require_world(base: &Path, name: &str) -> Result<(), String> {
+    paths::stays_inside(base, &base.join(plain(name)?))?;
     if base.join(plain(name)?).join("level.dat").is_file() {
         require_standalone(base, name)
     } else {
@@ -52,7 +53,7 @@ fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
         }
         if kind.is_dir() {
             copy_dir(&entry.path(), &target)?;
-        } else {
+        } else if kind.is_file() {
             fs::copy(entry.path(), &target).map_err(fail)?;
         }
     }
@@ -82,6 +83,7 @@ fn renamed(folder: &str, name: &str, new_name: &str) -> String {
 
 pub fn duplicate(id: &str, name: &str, running: bool) -> Result<String, String> {
     require_stopped(running, "copying a world")?;
+    let _kept = crate::runtime::reserve(id)?;
     let base = dir(id)?;
     require_world(&base, name)?;
     let copy = copy_name(&base, name)?;
@@ -99,6 +101,7 @@ pub fn duplicate(id: &str, name: &str, running: bool) -> Result<String, String> 
 
 pub fn rename(id: &str, name: &str, new_name: &str, running: bool) -> Result<(), String> {
     require_stopped(running, "renaming a world")?;
+    let _kept = crate::runtime::reserve(id)?;
     let base = dir(id)?;
     require_world(&base, name)?;
     let new_name = plain(new_name.trim())?;
@@ -123,7 +126,7 @@ pub fn rename(id: &str, name: &str, new_name: &str, running: bool) -> Result<(),
 
 fn add(zip: &mut zip::ZipWriter<fs::File>, path: &Path, name: &str, options: zip::write::SimpleFileOptions) -> Result<(), String> {
     let fail = |e: String| format!("The zip couldn’t be written: {e}");
-    if fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) || name.ends_with("/session.lock") {
+    if fs::symlink_metadata(path).map_or(true, |m| !m.is_dir() && !m.is_file()) || name.ends_with("/session.lock") {
         return Ok(());
     }
     if path.is_dir() {
@@ -133,9 +136,9 @@ fn add(zip: &mut zip::ZipWriter<fs::File>, path: &Path, name: &str, options: zip
         }
         return Ok(());
     }
-    let large = fs::metadata(path).is_ok_and(|m| m.len() > u64::from(u32::MAX));
+    let Some(mut input) = paths::open_if_there(path).map_err(|e| fail(e.to_string()))? else { return Ok(()) };
+    let large = input.metadata().is_ok_and(|m| m.len() > u64::from(u32::MAX));
     zip.start_file(name, options.large_file(large)).map_err(|e| fail(e.to_string()))?;
-    let mut input = fs::File::open(path).map_err(|e| fail(e.to_string()))?;
     std::io::copy(&mut input, zip).map_err(|e| fail(e.to_string()))?;
     zip.flush().map_err(|e| fail(e.to_string()))
 }

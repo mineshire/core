@@ -1,6 +1,5 @@
 use serde::Serialize;
 use serde_json::Value;
-use std::fs;
 use std::path::Path;
 
 #[derive(Serialize, Debug, Default, PartialEq)]
@@ -19,7 +18,7 @@ pub struct Stats {
 
 pub fn read(world: &Path, uuid: &str) -> Option<Stats> {
     let file = ["players/stats", "stats"].iter().map(|d| world.join(d).join(format!("{uuid}.json"))).find(|p| p.is_file())?;
-    parse(&fs::read_to_string(file).ok()?)
+    parse(&crate::paths::read_own_text(&file)?)
 }
 
 fn parse(text: &str) -> Option<Stats> {
@@ -28,7 +27,7 @@ fn parse(text: &str) -> Option<Stats> {
     let custom = stats.get("minecraft:custom");
     let one = |key: &str| custom.and_then(|c| c.get(key)).and_then(Value::as_i64).unwrap_or(0);
     let total = |group: Option<&Value>, keep: &dyn Fn(&str) -> bool| {
-        group.and_then(Value::as_object).map_or(0, |m| m.iter().filter(|(k, _)| keep(k)).filter_map(|(_, v)| v.as_i64()).sum())
+        group.and_then(Value::as_object).map_or(0, |m| m.iter().filter(|(k, _)| keep(k)).filter_map(|(_, v)| v.as_i64()).fold(0, i64::saturating_add))
     };
     Some(Stats {
         play_ticks: one("minecraft:play_time").max(one("minecraft:play_one_minute")),

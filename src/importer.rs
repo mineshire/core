@@ -45,7 +45,7 @@ pub(super) fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
         let target = to.join(&name);
         if kind.is_dir() {
             copy_dir(&entry.path(), &target)?;
-        } else {
+        } else if kind.is_file() {
             fs::copy(entry.path(), &target).map_err(|e| format!("“{name}” couldn’t be copied: {e}"))?;
         }
     }
@@ -81,9 +81,10 @@ pub struct WorldImport {
 
 const PLAYER_FOLDERS: [&str; 3] = ["playerdata", "stats", "advancements"];
 
-fn carry_players(from: &Path, to: &Path) -> Result<(), String> {
+fn carry_players(base: &Path, from: &Path, to: &Path) -> Result<(), String> {
     for folder in PLAYER_FOLDERS {
         let source = from.join(folder);
+        paths::stays_inside(base, &source)?;
         if !source.is_dir() {
             continue;
         }
@@ -119,12 +120,13 @@ pub fn world(id: &str, source: &Path, options: &WorldImport) -> Result<String, S
     let _protected = super::download::protected();
     let base = server(id)?;
     let current = worlds::active_name(id)?;
+    let _kept = if options.replace { Some(super::runtime::reserve(id)?) } else { None };
 
     let temp = format!(".import-{}", super::runtime::now_ms() % 100_000);
     let staged = stage_world(id, source, options.replace.then_some(temp.as_str()))?;
 
     if options.keep_players {
-        if let Err(error) = carry_players(&base.join(&current), &base.join(&staged)) {
+        if let Err(error) = carry_players(&base, &base.join(&current), &base.join(&staged)) {
             let _ = fs::remove_dir_all(base.join(&staged));
             return Err(error);
         }
@@ -157,7 +159,9 @@ pub fn world(id: &str, source: &Path, options: &WorldImport) -> Result<String, S
 }
 
 pub fn datapack(id: &str, source: &Path) -> Result<String, String> {
-    let packs = server(id)?.join(worlds::active_name(id)?).join("datapacks");
+    let base = server(id)?;
+    let packs = base.join(worlds::active_name(id)?).join("datapacks");
+    paths::stays_inside(&base, &packs)?;
     let name = name_of(source)?;
     let name = plain(&name)?;
     if !source.exists() {
@@ -190,10 +194,13 @@ pub fn addon(id: &str, folder: &str, source: &Path) -> Result<String, String> {
     if !name.to_lowercase().ends_with(".jar") || !source.is_file() {
         return Err("Pick a .jar file.".into());
     }
-    let dir = paths::inside(&server(id)?, folder)?;
+    let base = server(id)?;
+    let dir = paths::inside(&base, folder)?;
+    paths::stays_inside(&base, &dir)?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let target = dir.join(name);
     let part = dir.join(format!("{name}.part"));
+    let _ = fs::remove_file(&part);
     fs::copy(source, &part).map_err(|e| format!("The file couldn’t be copied: {e}"))?;
     let _ = fs::remove_file(&target);
     fs::rename(&part, &target).map_err(|e| format!("The file couldn’t be saved: {e}"))?;

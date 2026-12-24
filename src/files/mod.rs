@@ -112,6 +112,13 @@ pub fn list(id: &str, relative: &str) -> Result<Vec<Entry>, String> {
     Ok(entries)
 }
 
+pub(super) const MAX_RECORDS: u64 = 16 * 1024 * 1024;
+
+pub(super) fn read_real(path: &std::path::Path, most: u64) -> Result<Vec<u8>, String> {
+    let real = path.canonicalize().map_err(|_| "That file doesn’t exist.".to_string())?;
+    paths::read_up_to(&real, most)
+}
+
 pub fn read_text(id: &str, relative: &str, max_mb: Option<u64>) -> Result<String, String> {
     guard(relative).map_err(|_| format!("{relative} belongs to Mineshire, so it can’t be opened here."))?;
     let path = resolve(id, relative)?;
@@ -120,7 +127,7 @@ pub fn read_text(id: &str, relative: &str, max_mb: Option<u64>) -> Result<String
     if size > limit_mb * 1024 * 1024 {
         return Err(format!("This file is too large to open here (over {limit_mb} MB). You can allow bigger files in Settings."));
     }
-    let bytes = fs::read(&path).map_err(|e| e.to_string())?;
+    let bytes = read_real(&path, limit_mb * 1024 * 1024)?;
     String::from_utf8(bytes).map_err(|_| "This file isn’t text, so it can’t be shown here.".to_string())
 }
 
@@ -144,7 +151,7 @@ pub fn read_image(id: &str, relative: &str) -> Result<String, String> {
     if size > MAX_IMAGE_BYTES {
         return Err("This picture is too large to open here (over 25 MB).".into());
     }
-    let bytes = fs::read(&path).map_err(|e| e.to_string())?;
+    let bytes = read_real(&path, MAX_IMAGE_BYTES)?;
     Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
@@ -152,6 +159,9 @@ pub fn write_text(id: &str, relative: &str, content: &str) -> Result<(), String>
     guard(relative)?;
     let path = resolve(id, relative)?;
     guard_path(id, relative, &path)?;
+    if fs::metadata(&path).is_ok_and(|m| !m.is_file()) {
+        return Err("That isn’t a file, so it can’t be saved.".into());
+    }
     fs::write(path, content).map_err(|e| format!("Couldn’t save the file: {e}"))
 }
 

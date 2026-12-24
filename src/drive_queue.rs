@@ -17,6 +17,7 @@ pub fn set_destination(id: &str, to: &str, cloud: Option<&str>) -> Result<String
         return Err("Choose this computer, a cloud, or both.".into());
     }
     let cloud = cloud.map(Cloud::parse).transpose()?;
+    let _turn = meta::turn();
     let mut server = meta::read(id)?;
     server.backup_to = to.to_string();
     if let Some(cloud) = cloud {
@@ -27,6 +28,7 @@ pub fn set_destination(id: &str, to: &str, cloud: Option<&str>) -> Result<String
 }
 
 pub fn queue(id: &str, file: &str) {
+    let _turn = meta::turn();
     let Ok(mut server) = meta::read(id) else { return };
     if !matches!(server.backup_to.as_str(), "both" | "drive") || server.drive_waiting.iter().any(|waiting| waiting == file) {
         return;
@@ -38,6 +40,7 @@ pub fn queue(id: &str, file: &str) {
 }
 
 pub fn follow(id: &str, file: &str, now: Option<&str>) {
+    let _turn = meta::turn();
     let Ok(mut server) = meta::read(id) else { return };
     let Some(at) = server.drive_waiting.iter().position(|waiting| waiting == file) else { return };
     match now {
@@ -59,6 +62,7 @@ pub fn waiting() -> Vec<(String, String)> {
 }
 
 pub fn done(id: &str, file: &str) -> Result<(), String> {
+    let turn = meta::turn();
     let mut server = meta::read(id)?;
     let queued = server.drive_waiting.iter().any(|waiting| waiting == file);
     if !queued {
@@ -66,6 +70,7 @@ pub fn done(id: &str, file: &str) -> Result<(), String> {
     }
     server.drive_waiting.retain(|waiting| waiting != file);
     meta::write(&server)?;
+    drop(turn);
     if server.backup_to == "drive" {
         backups::delete(id, file)?;
     }

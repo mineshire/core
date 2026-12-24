@@ -13,7 +13,7 @@ fn collect(dir: &Path, files: &mut Vec<PathBuf>) {
         }
         if kind.is_dir() {
             collect(&entry.path(), files);
-        } else {
+        } else if kind.is_file() {
             files.push(entry.path());
         }
     }
@@ -63,8 +63,9 @@ pub async fn run(app: Host, id: String, destination: String, running: bool) -> R
             let total = files.len();
             for (index, path) in files.iter().enumerate() {
                 let relative = path.strip_prefix(&source).map_err(|e| e.to_string())?.to_string_lossy().replace('\\', "/");
-                zip.start_file(format!("{top}/{relative}"), options).map_err(|e| format!("The zip couldn’t be written: {e}"))?;
-                let mut input = fs::File::open(path).map_err(|e| format!("A file couldn’t be read: {e}"))?;
+                let Some(mut input) = paths::open_if_there(path).map_err(|e| format!("A file couldn’t be read: {e}"))? else { continue };
+                let large = input.metadata().is_ok_and(|m| m.len() > u64::from(u32::MAX));
+                zip.start_file(format!("{top}/{relative}"), options.large_file(large)).map_err(|e| format!("The zip couldn’t be written: {e}"))?;
                 std::io::copy(&mut input, &mut zip).map_err(|e| format!("The zip couldn’t be written: {e}"))?;
                 let _ = app.emit("export://progress", serde_json::json!({ "serverId": key, "fraction": (index + 1) as f64 / total as f64 }));
             }

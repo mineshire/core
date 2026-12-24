@@ -132,7 +132,7 @@ fn find_in_folder(source: &Path) -> Result<Option<WorldPack>, String> {
     };
     let mut stack = vec![source.to_path_buf()];
     while let Some(dir) = stack.pop() {
-        for child in children(&dir).into_iter().filter(|p| p.is_dir()) {
+        for child in children(&dir).into_iter().filter(|p| fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())) {
             if child.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("datapacks")) {
                 continue;
             }

@@ -97,6 +97,7 @@ pub async fn for_server(id: &str, major: u32) -> Result<PathBuf, String> {
     let kept = meta::read(id)?.provided_java == Some(major);
     let picked = pick(major, false, kept, |_| {}).await?;
     if picked.provided && !kept {
+        let _turn = meta::turn();
         let mut server = meta::read(id)?;
         server.provided_java = Some(major);
         meta::write(&server)?;

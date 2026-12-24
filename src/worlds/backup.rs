@@ -121,6 +121,7 @@ pub fn restore(id: &str, file: &str, running: bool) -> Result<Vec<String>, Strin
         return Err("That backup doesn’t exist.".into());
     }
     let base = dir(id)?;
+    let _kept = crate::runtime::reserve(id)?;
     let staging = base.join(".mineshire-world-restore");
     let _protected = super::super::download::protected();
     let _ = fs::remove_dir_all(&staging);

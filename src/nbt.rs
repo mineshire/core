@@ -20,9 +20,12 @@ pub enum Tag {
 
 const MAX_DEPTH: usize = 64;
 
+const MAX_TAGS: usize = 2_000_000;
+
 struct Reader<'a> {
     data: &'a [u8],
     at: usize,
+    left: usize,
 }
 
 impl<'a> Reader<'a> {
@@ -66,6 +69,7 @@ impl<'a> Reader<'a> {
         if depth > MAX_DEPTH {
             return Err("The file is nested too deeply.".into());
         }
+        self.left = self.left.checked_sub(1).ok_or("The file holds too much to read here.")?;
         Ok(match kind {
             1 => Tag::Byte(self.i8()?),
             2 => Tag::Short(self.i16()?),
@@ -122,7 +126,7 @@ pub fn read_gzip(bytes: &[u8]) -> Result<HashMap<String, Tag>, String> {
 }
 
 pub fn read_raw(raw: &[u8]) -> Result<HashMap<String, Tag>, String> {
-    let mut reader = Reader { data: raw, at: 0 };
+    let mut reader = Reader { data: raw, at: 0, left: MAX_TAGS };
     if reader.i8()? as u8 != 10 {
         return Err("The file isn’t player data.".into());
     }

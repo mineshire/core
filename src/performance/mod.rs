@@ -136,9 +136,11 @@ pub fn set_keep(id: &str, days: u32) -> Result<u32, String> {
     if !KEEP_CHOICES.contains(&days) {
         return Err("Keep performance logs for 7, 30 or 90 days, or for ever.".into());
     }
+    let turn = meta::turn();
     let mut server = meta::read(id)?;
     server.performance_keep = Some(days);
     meta::write(&server)?;
+    drop(turn);
     prune(id, Some(days));
     Ok(days)
 }

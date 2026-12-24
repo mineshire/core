@@ -129,7 +129,7 @@ async fn apply(app: &Host, job: Job, gate: Gate) -> Result<(), String> {
     if steps.is_empty() {
         return Err("There is nothing to download for that version.".into());
     }
-    let mut meta = meta::read(&id)?;
+    let meta = meta::read(&id)?;
     if meta.modpack.is_some() {
         return Err("This server was made from a modpack, so its version follows the pack.".into());
     }
@@ -152,17 +152,23 @@ async fn apply(app: &Host, job: Job, gate: Gate) -> Result<(), String> {
         return Err("That server no longer exists.".into());
     }
 
+    let _kept = crate::runtime::reserve(&id)?;
     let kept = keep(&dir);
     let keep_provided = java_major.is_some() && meta.provided_java == java_major;
     let result = install::apply_steps(app, &id, &dir, java_major, keep_provided, &steps).await;
     restore(&dir, &kept);
     let provided = result?;
 
-    meta.version = version;
-    meta.java_major = java_major;
-    meta.provided_java = java_major.filter(|_| provided);
-    meta.launch = launch;
-    meta::write(&meta)?;
+    let meta = {
+        let _turn = meta::turn();
+        let mut meta = meta::read(&id)?;
+        meta.version = version;
+        meta.java_major = java_major;
+        meta.provided_java = java_major.filter(|_| provided);
+        meta.launch = launch;
+        meta::write(&meta)?;
+        meta
+    };
     let _ = crate::rt::spawn_blocking(crate::items::prune).await;
     crate::items::prepare(&meta.edition, &meta.version);
     Ok(())

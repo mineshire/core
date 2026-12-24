@@ -9,8 +9,8 @@ type Baseline = BTreeMap<String, Vec<String>>;
 
 fn load(id: &str) -> Result<Baseline, String> {
     let path = resolve(id, FILE)?;
-    match fs::read_to_string(&path) {
-        Ok(text) => Ok(serde_json::from_str(&text).unwrap_or_default()),
+    match super::read_real(&path, super::MAX_RECORDS) {
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes).unwrap_or_default()),
         Err(_) => Ok(Baseline::new()),
     }
 }

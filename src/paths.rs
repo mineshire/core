@@ -74,25 +74,55 @@ pub fn inside(base: &std::path::Path, relative: &str) -> Result<PathBuf, String>
     Ok(base.join(path))
 }
 
-pub fn read_own(path: &std::path::Path) -> Result<Vec<u8>, String> {
-    use std::io::Read;
-    let refused = || "That file is a shortcut to somewhere else, so Mineshire won’t use it.".to_string();
-    let mut file = std::fs::File::open(path).map_err(|e| format!("The file couldn’t be read: {e}"))?;
-    let named = std::fs::symlink_metadata(path).map_err(|e| format!("The file couldn’t be read: {e}"))?;
-    if named.file_type().is_symlink() {
-        return Err(refused());
-    }
+const MOST_OWN: u64 = 64 * 1024 * 1024;
+
+pub fn open_own(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::MetadataExt;
-        let opened = file.metadata().map_err(|e| format!("The file couldn’t be read: {e}"))?;
-        if (opened.dev(), opened.ino()) != (named.dev(), named.ino()) {
-            return Err(refused());
-        }
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(not(unix))]
+    if std::fs::symlink_metadata(path)?.file_type().is_symlink() {
+        return Err(std::io::Error::other("it is a shortcut to somewhere else"));
+    }
+    let file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::other("it isn’t a normal file"));
+    }
+    Ok(file)
+}
+
+pub fn open_if_there(path: &std::path::Path) -> std::io::Result<Option<std::fs::File>> {
+    match open_own(path) {
+        Ok(file) => Ok(Some(file)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+pub fn read_up_to(path: &std::path::Path, most: u64) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let fail = |e: std::io::Error| format!("The file couldn’t be read: {e}");
+    if std::fs::symlink_metadata(path).map_err(fail)?.file_type().is_symlink() {
+        return Err("That file is a shortcut to somewhere else, so Mineshire won’t use it.".into());
     }
     let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes).map_err(|e| format!("The file couldn’t be read: {e}"))?;
+    open_own(path).map_err(fail)?.take(most + 1).read_to_end(&mut bytes).map_err(fail)?;
+    if bytes.len() as u64 > most {
+        return Err("That file is far larger than it should be, so Mineshire won’t read it.".into());
+    }
     Ok(bytes)
+}
+
+pub fn read_own(path: &std::path::Path) -> Result<Vec<u8>, String> {
+    read_up_to(path, MOST_OWN)
+}
+
+pub fn read_own_text(path: &std::path::Path) -> Option<String> {
+    String::from_utf8(read_own(path).ok()?).ok()
 }
 
 pub fn replace_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -207,6 +237,24 @@ mod tests {
         std::fs::create_dir_all(base.join("a")).unwrap();
         assert!(stays_inside(&base, &base.join("a").join("new").join("file.txt")).is_ok());
         assert!(stays_inside(&base, &base.join("..").join("elsewhere")).is_err());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_normal_files_are_read_and_a_pipe_never_blocks() {
+        let base = std::env::temp_dir().join(format!("mineshire-read-own-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::write(base.join("real.txt"), b"hello").unwrap();
+        std::os::unix::fs::symlink(base.join("real.txt"), base.join("link.txt")).unwrap();
+        assert!(std::process::Command::new("mkfifo").arg(base.join("pipe")).status().unwrap().success());
+        assert_eq!(read_own(&base.join("real.txt")).unwrap(), b"hello");
+        assert!(read_up_to(&base.join("real.txt"), 4).is_err());
+        assert!(read_own(&base.join("link.txt")).is_err());
+        assert!(read_own(&base.join("pipe")).is_err());
+        assert!(open_own(&base).is_err());
+        assert!(open_if_there(&base.join("gone.txt")).unwrap().is_none());
         let _ = std::fs::remove_dir_all(&base);
     }
 }

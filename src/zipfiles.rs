@@ -1,22 +1,24 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::files;
+use super::{files, paths};
 
 pub(crate) fn add(zip: &mut zip::ZipWriter<fs::File>, path: &Path, name: &str, options: zip::write::SimpleFileOptions) -> Result<(), String> {
     let fail = |e: String| format!("The zip couldn’t be written: {e}");
-    if fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
-        return Ok(());
-    }
-    if path.is_dir() {
+    let Ok(meta) = fs::symlink_metadata(path) else { return Ok(()) };
+    if meta.is_dir() {
         zip.add_directory(format!("{name}/"), options).map_err(|e| fail(e.to_string()))?;
         for entry in fs::read_dir(path).map_err(|e| fail(e.to_string()))?.flatten() {
             add(zip, &entry.path(), &format!("{name}/{}", entry.file_name().to_string_lossy()), options)?;
         }
         return Ok(());
     }
+    if !meta.is_file() {
+        return Ok(());
+    }
+    let Some(mut input) = paths::open_if_there(path).map_err(|e| fail(e.to_string()))? else { return Ok(()) };
+    let options = if meta.len() > u64::from(u32::MAX) { options.large_file(true) } else { options };
     zip.start_file(name, options).map_err(|e| fail(e.to_string()))?;
-    let mut input = fs::File::open(path).map_err(|e| fail(e.to_string()))?;
     std::io::copy(&mut input, zip).map_err(|e| fail(e.to_string()))?;
     Ok(())
 }

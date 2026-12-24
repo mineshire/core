@@ -72,7 +72,7 @@ fn collect(dir: &Path, files: &mut Vec<PathBuf>) {
         }
         if kind.is_dir() {
             collect(&entry.path(), files);
-        } else {
+        } else if kind.is_file() {
             files.push(entry.path());
         }
     }
@@ -133,7 +133,7 @@ pub async fn create(app: Host, server_id: String, running: bool, protect: Option
         let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
         for (index, path) in files.iter().enumerate() {
             let relative = path.strip_prefix(&source).map_err(|e| e.to_string())?.to_string_lossy().replace('\\', "/");
-            let mut input = fs::File::open(path).map_err(|e| e.to_string())?;
+            let Some(mut input) = paths::open_if_there(path).map_err(|e| format!("“{relative}” couldn’t be read: {e}"))? else { continue };
             let large = input.metadata().map(|m| m.len() > u64::from(u32::MAX)).unwrap_or(false);
             zip.start_file(&relative, options.large_file(large)).map_err(|e| format!("The backup couldn’t be written: {e}"))?;
             std::io::copy(&mut input, &mut zip).map_err(|e| format!("The backup couldn’t be written: {e}"))?;
@@ -192,6 +192,7 @@ pub async fn restore(server_id: String, file: &str, running: bool) -> Result<sup
     if super::cloud::busy(&server_id) {
         return Err("This server is being backed up. Restore it when the backup is done.".into());
     }
+    let _kept = super::runtime::reserve(&server_id)?;
     let target = paths::server_dir(&server_id);
     let recreated = !target.is_dir();
     if recreated {

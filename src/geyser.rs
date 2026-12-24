@@ -74,7 +74,7 @@ fn set_values(text: &str, wanted: &[(&str, &str)]) -> (String, bool) {
 
 pub fn skip_packs(id: &str) -> Result<bool, String> {
     let path = config_path(id);
-    let Ok(text) = fs::read_to_string(&path) else { return Ok(false) };
+    let Some(text) = crate::paths::read_own_text(&path) else { return Ok(false) };
     let (next, changed) = set_values(&text, &SKIP_PACKS);
     if changed {
         crate::paths::replace_file(&path, next.as_bytes()).map_err(|e| e.to_string())?;
@@ -83,7 +83,7 @@ pub fn skip_packs(id: &str) -> Result<bool, String> {
 }
 
 pub fn info(id: &str) -> GeyserInfo {
-    let text = fs::read_to_string(config_path(id)).ok();
+    let text = crate::paths::read_own_text(&config_path(id));
     GeyserInfo {
         installed: has_jar(id),
         config_ready: text.is_some(),

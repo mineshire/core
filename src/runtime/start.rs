@@ -46,9 +46,15 @@ pub async fn start(id: String) -> Result<(), String> {
         if crate::cloud::busy(&id) {
             return Err("This server is being backed up to the cloud. Start it when the backup is done.".into());
         }
+        if reserve::reserved(&id) {
+            return Err("This server’s files are being changed right now. Start it when that is done.".into());
+        }
+        if stop::closing() {
+            return Err("Mineshire is closing, so no server can start now.".into());
+        }
+        *slot.stop_requested.lock().unwrap_or_else(|p| p.into_inner()) = false;
         live.status = Status::Starting;
     }
-    *slot.stop_requested.lock().unwrap_or_else(|p| p.into_inner()) = false;
     slot.update(|live| {
         live.players.clear();
         live.crashed = false;
@@ -88,6 +94,16 @@ fn launch_target(meta: &ServerMeta) -> Option<std::path::PathBuf> {
     }
 }
 
+#[cfg(unix)]
+fn make_runnable(meta: &ServerMeta) {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(file) = launch_target(meta).and_then(|path| paths::open_own(&path).ok()) else { return };
+    let Ok(mode) = file.metadata().map(|m| m.permissions().mode()) else { return };
+    if mode & 0o100 == 0 {
+        let _ = file.set_permissions(std::fs::Permissions::from_mode(mode | 0o700));
+    }
+}
+
 async fn launch(slot: &Arc<Slot>, meta: &ServerMeta) -> Result<(), String> {
     if let Some(target) = launch_target(meta) {
         if !target.is_file() {
@@ -99,6 +115,13 @@ async fn launch(slot: &Arc<Slot>, meta: &ServerMeta) -> Result<(), String> {
         Some(major) => Some(java::for_server(&meta.id, major).await?),
         None => None,
     };
+    if *slot.stop_requested.lock().unwrap_or_else(|p| p.into_inner()) {
+        return Err("The server was stopped before it started.".into());
+    }
+    #[cfg(unix)]
+    if let Launch::Native { .. } = &meta.launch {
+        make_runnable(meta);
+    }
     let (mut command, sandboxed) = build_command(meta, java_path)?;
     let mut child = command.spawn().map_err(|e| start_error(&e, meta))?;
 
@@ -170,8 +193,12 @@ fn restart_after_crash(slot: &Arc<Slot>, meta: &ServerMeta, success: bool) -> bo
     }
     slot.line(meta, "[Mineshire] Restarting in 5 seconds…".into());
     let id = meta.id.clone();
+    let slot = slot.clone();
     std::thread::spawn(move || {
         std::thread::sleep(RESTART_DELAY);
+        if *slot.stop_requested.lock().unwrap_or_else(|p| p.into_inner()) {
+            return;
+        }
         let _ = crate::rt::block_on(start(id));
     });
     true

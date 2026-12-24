@@ -24,7 +24,7 @@ type Seen = (Vec<(String, Stamp)>, Found);
 static INDEX: LazyLock<Mutex<HashMap<PathBuf, Seen>>> = LazyLock::new(Default::default);
 
 fn stamp(path: &Path) -> Option<Stamp> {
-    let meta = fs::metadata(path).ok()?;
+    let meta = fs::metadata(path).ok().filter(|m| m.is_file())?;
     let changed = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs();
     Some((meta.len(), changed))
 }

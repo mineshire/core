@@ -10,15 +10,18 @@ use super::meta::{self, Launch, ServerMeta};
 use super::{java, monitor, paths, process};
 
 mod adopt;
+mod reserve;
 pub mod sandbox;
 mod start;
 mod stop;
 
 pub use adopt::adopt;
 pub use start::start;
-pub use stop::{kill, stop, stop_all};
+pub use reserve::{reserve, Reserved};
+pub use stop::{close, kill, stop, stop_all};
 
 const MAX_LOG_LINES: usize = 3000;
+const MAX_LINE: u64 = 16 * 1024;
 
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
@@ -167,7 +170,7 @@ fn spawn_reader(slot: Arc<Slot>, meta: ServerMeta, source: impl Read + Send + 's
     std::thread::spawn(move || {
         let mut reader = BufReader::new(source);
         let mut buffer = Vec::new();
-        while matches!(reader.read_until(b'\n', &mut buffer), Ok(n) if n > 0) {
+        while matches!((&mut reader).take(MAX_LINE).read_until(b'\n', &mut buffer), Ok(n) if n > 0) {
             let text = String::from_utf8_lossy(&buffer).trim_end().to_string();
             buffer.clear();
             slot.line(&meta, text);

@@ -13,6 +13,7 @@ pub fn pack(id: &str, backups: bool) -> Result<Packed, String> {
     if meta::read(id)?.edition == "bedrock" {
         return Err(BEDROCK.into());
     }
+    let _kept = super::runtime::reserve(id)?;
     let (token, target) = transfer::reserve()?;
     let written = (|| {
         let fail = |e: String| format!("The server couldn’t be packed: {e}");
@@ -67,12 +68,16 @@ fn settle(id: &str, name: &str, port: u16, target: &Path) -> Result<(), String> 
     meta::write(&server)
 }
 
-fn bring_backups(from: &Path, id: &str) -> Result<(), String> {
-    let into = paths::backups_dir().join(id);
-    fs::create_dir_all(&into).map_err(|e| format!("The backups couldn’t be saved: {e}"))?;
+fn bring_backups(from: &Path, into: &Path) -> Result<(), String> {
+    fs::create_dir_all(into).map_err(|e| format!("The backups couldn’t be saved: {e}"))?;
     for entry in fs::read_dir(from).map_err(|e| format!("The backups couldn’t be read: {e}"))?.flatten() {
         let goal = into.join(entry.file_name());
-        if goal.exists() || !entry.path().is_file() {
+        let Ok(kind) = entry.file_type() else { continue };
+        if kind.is_dir() {
+            bring_backups(&entry.path(), &goal)?;
+            continue;
+        }
+        if goal.exists() || !kind.is_file() {
             continue;
         }
         if fs::rename(entry.path(), &goal).is_err() {
@@ -103,7 +108,7 @@ pub fn receive(token: &str, id: &str, name: &str, port: u16, backups: bool) -> R
     fs::create_dir_all(paths::servers_dir()).map_err(|e| e.to_string())?;
     place(&arrived, &target)?;
     let finished = settle(id, name, port, &target).and_then(|()| match transfer::source(id, &format!("upload:{token}/backups")) {
-        Ok(saved) if backups => bring_backups(&saved, id),
+        Ok(saved) if backups => bring_backups(&saved, &paths::backups_dir().join(id)),
         _ => Ok(()),
     });
     match finished {
@@ -168,6 +173,8 @@ mod tests {
         });
         fs::write(source.join("server.json"), json.to_string()).unwrap();
         fs::write(paths::backups_dir().join(&from).join("b.zip"), b"backup").unwrap();
+        fs::create_dir_all(paths::backups_dir().join(&from).join("worlds")).unwrap();
+        fs::write(paths::backups_dir().join(&from).join("worlds").join("w.zip"), b"world").unwrap();
 
         let packed = pack(&from, true).unwrap();
         let token = format!("{}-in", packed.token);
@@ -181,6 +188,7 @@ mod tests {
         receive(&token, &to, "To", 25566, true).unwrap();
         assert_eq!(fs::read(paths::server_dir(&to).join("plugins").join("a.jar")).unwrap(), b"jar");
         assert_eq!(fs::read(paths::backups_dir().join(&to).join("b.zip")).unwrap(), b"backup");
+        assert_eq!(fs::read(paths::backups_dir().join(&to).join("worlds").join("w.zip")).unwrap(), b"world");
 
         for id in [&from, &to] {
             let _ = fs::remove_dir_all(paths::server_dir(id));

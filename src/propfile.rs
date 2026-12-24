@@ -4,7 +4,7 @@ use std::path::Path;
 use super::paths;
 
 pub fn get(path: &Path, key: &str) -> Option<String> {
-    let text = fs::read_to_string(path).ok()?;
+    let text = paths::read_own_text(path)?;
     text.lines().find_map(|line| {
         if line.trim_start().starts_with('#') {
             return None;
@@ -16,7 +16,7 @@ pub fn get(path: &Path, key: &str) -> Option<String> {
 
 pub fn set(path: &Path, changes: &[(&str, &str)]) -> Result<(), String> {
     let text = if fs::symlink_metadata(path).is_ok() {
-        String::from_utf8(paths::read_own(path)?).unwrap_or_default()
+        String::from_utf8_lossy(&paths::read_own(path)?).into_owned()
     } else {
         String::new()
     };
