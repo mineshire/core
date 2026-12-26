@@ -1,6 +1,6 @@
 [package]
 name = "mineshire-core"
-version = "26.1224.2"
+version = "26.1226.1"
 description = "The part of Mineshire that runs servers, shared by the launcher and Reeve"
 edition = "2021"
 rust-version = "1.82"

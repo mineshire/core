@@ -72,6 +72,7 @@ fn set(args: &Value) -> Result<Value, String> {
         pairs.push((key.clone(), text));
     }
     let borrowed: Vec<(&str, &str)> = pairs.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    crate::files::history::keep(&text(args, "id")?, "server.properties", None);
     propfile::set(&path, &borrowed)?;
     done(format!("{} setting(s) saved. Restart the server to apply them.", pairs.len()))
 }

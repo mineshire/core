@@ -16,6 +16,7 @@ pub fn close() {
 
 pub fn stop(id: &str) -> Result<(), String> {
     let slot = Runtime::global().slot(id);
+    empty::disarm(&slot);
     if slot.status() == Status::Stopped {
         *slot.stop_requested.lock().unwrap_or_else(|p| p.into_inner()) = true;
         return Ok(());
@@ -55,6 +56,7 @@ fn wait_then_kill(slot: &Arc<Slot>, started: u32) {
 
 pub fn kill(id: &str) -> Result<(), String> {
     let slot = Runtime::global().slot(id);
+    empty::disarm(&slot);
     *slot.stop_requested.lock().unwrap_or_else(|p| p.into_inner()) = true;
     let pid = *slot.pid.lock().unwrap_or_else(|p| p.into_inner());
     if pid != 0 {

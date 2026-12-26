@@ -70,7 +70,10 @@ pub async fn start(id: String) -> Result<(), String> {
     match launch(&slot, &meta).await {
         Ok(()) => Ok(()),
         Err(error) => {
-            slot.update(|live| live.status = Status::Stopped);
+            slot.update(|live| {
+                live.status = Status::Stopped;
+                live.stop_when_empty = None;
+            });
             Err(error)
         }
     }
@@ -157,6 +160,9 @@ async fn launch(slot: &Arc<Slot>, meta: &ServerMeta) -> Result<(), String> {
         });
         crate::events::emit("server://usage", &serde_json::json!({ "id": meta.id, "cpu": 0, "memoryBytes": 0 }));
         let restarting = restart_after_crash(&slot, &meta, success);
+        if !restarting {
+            empty::disarm(&slot);
+        }
         let event = if crashed { ServerEvent::Crashed { restarting } } else { ServerEvent::Stopped };
         crate::events::announce(event, &meta.id, &meta.name);
     });

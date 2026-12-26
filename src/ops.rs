@@ -138,6 +138,7 @@ pub async fn delete(id: String) -> Result<(), String> {
     }
     runtime.forget(&id);
     crate::performance::forget(&id);
+    crate::files::history::forget(&id);
     crate::hooks::server_deleted(id);
     let _ = crate::rt::spawn_blocking(crate::items::prune).await;
     Ok(())

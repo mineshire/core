@@ -29,6 +29,10 @@ pub async fn call(command: &str, a: &Args) -> Option<Result<Value, String>> {
             Ok(id) => runtime::stop(&id).and_then(|_| reply(())),
             Err(e) => Err(e),
         },
+        "stop_when_empty" => (|| {
+            runtime::stop_when_empty(&a.get::<String>("id")?, a.get("minutes")?)?;
+            reply(())
+        })(),
         "kill_server" => match a.get::<String>("id") {
             Ok(id) => runtime::kill(&id).and_then(|_| reply(())),
             Err(e) => Err(e),

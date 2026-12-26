@@ -150,7 +150,9 @@ pub fn set_level_name(id: &str, name: &str) -> Result<(), String> {
 }
 
 fn set_props(id: &str, changes: &[(&str, &str)]) -> Result<(), String> {
-    super::propfile::set(&dir(id)?.join("server.properties"), changes)
+    let path = dir(id)?.join("server.properties");
+    super::files::history::keep(id, "server.properties", None);
+    super::propfile::set(&path, changes)
 }
 
 const LEVEL_TYPES: [&str; 4] = ["normal", "flat", "large_biomes", "amplified"];

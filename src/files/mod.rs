@@ -6,6 +6,7 @@ use std::time::UNIX_EPOCH;
 use super::{download, paths};
 
 mod addons;
+pub mod history;
 pub mod launch;
 mod logs;
 mod pack;
@@ -162,6 +163,7 @@ pub fn write_text(id: &str, relative: &str, content: &str) -> Result<(), String>
     if fs::metadata(&path).is_ok_and(|m| !m.is_file()) {
         return Err("That isn’t a file, so it can’t be saved.".into());
     }
+    history::keep(id, relative, Some(content));
     fs::write(path, content).map_err(|e| format!("Couldn’t save the file: {e}"))
 }
 
@@ -177,7 +179,9 @@ pub fn delete(id: &str, relative: &str) -> Result<(), String> {
     } else {
         fs::remove_file(path)
     }
-    .map_err(|e| format!("Couldn’t delete it: {e}"))
+    .map_err(|e| format!("Couldn’t delete it: {e}"))?;
+    history::removed(id, relative);
+    Ok(())
 }
 
 pub async fn save_url(id: &str, url: &str, folder: &str, file: &str, sha1: Option<&str>, sha256: Option<&str>) -> Result<(), String> {
@@ -235,14 +239,19 @@ pub fn rename(id: &str, relative: &str, new_name: &str) -> Result<(), String> {
     guard_path(id, relative, &from)?;
     let normal = relative.replace('\\', "/");
     let parent = normal.trim_end_matches('/').rsplit_once('/').map_or("", |(parent, _)| parent);
-    guard(&if parent.is_empty() { new_name.to_string() } else { format!("{parent}/{new_name}") })?;
+    let target = if parent.is_empty() { new_name.to_string() } else { format!("{parent}/{new_name}") };
+    guard(&target)?;
     let to = from.with_file_name(new_name);
     guard_path(id, new_name, &to)?;
     let same_file = matches!((fs::canonicalize(&from), fs::canonicalize(&to)), (Ok(a), Ok(b)) if a == b);
     if to.exists() && !same_file {
         return Err(format!("“{new_name}” already exists here."));
     }
-    fs::rename(from, to).map_err(|e| format!("Couldn’t rename it: {e}"))
+    fs::rename(from, to).map_err(|e| format!("Couldn’t rename it: {e}"))?;
+    if normal.trim_end_matches('/') != target {
+        history::moved(id, relative, &target);
+    }
+    Ok(())
 }
 
 pub fn move_into(id: &str, relative: &str, folder: &str) -> Result<(), String> {
@@ -271,7 +280,9 @@ pub fn move_into(id: &str, relative: &str, folder: &str) -> Result<(), String> {
     if to.exists() {
         return Err(format!("“{name}” already exists in that folder."));
     }
-    fs::rename(from, to).map_err(|e| format!("Couldn’t move it: {e}"))
+    fs::rename(from, to).map_err(|e| format!("Couldn’t move it: {e}"))?;
+    history::moved(id, relative, &target);
+    Ok(())
 }
 
 pub fn import_into(id: &str, folder: &str, sources: &[String]) -> Result<usize, String> {

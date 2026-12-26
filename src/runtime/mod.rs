@@ -10,12 +10,14 @@ use super::meta::{self, Launch, ServerMeta};
 use super::{java, monitor, paths, process};
 
 mod adopt;
+mod empty;
 mod reserve;
 pub mod sandbox;
 mod start;
 mod stop;
 
 pub use adopt::adopt;
+pub use empty::stop_when_empty;
 pub use start::start;
 pub use reserve::{reserve, Reserved};
 pub use stop::{close, kill, stop, stop_all};
@@ -40,6 +42,7 @@ pub struct Live {
     pub players: Vec<String>,
     pub started_at: u64,
     pub crashed: bool,
+    pub stop_when_empty: Option<u32>,
 }
 
 pub struct Slot {
@@ -76,6 +79,7 @@ impl Runtime {
                         players: vec![],
                         started_at: 0,
                         crashed: false,
+                        stop_when_empty: None,
                     }),
                     pid: Mutex::new(0),
                     stdin: Mutex::new(None),

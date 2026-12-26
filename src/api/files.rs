@@ -15,6 +15,8 @@ pub async fn call(command: &str, a: &Args) -> Option<Result<Value, String>> {
         },
         "files_list" => (|| reply(files::list(&id()?, &text("path")?)?))(),
         "files_read" => (|| reply(files::read_text(&id()?, &text("path")?, a.get("maxMb")?)?))(),
+        "files_history" => (|| reply(files::history::list(&id()?, &text("path")?)?))(),
+        "files_history_read" => (|| reply(files::history::read(&id()?, &text("path")?, &text("name")?, a.get("maxMb")?)?))(),
         "files_read_image" => (|| reply(files::read_image(&id()?, &text("path")?)?))(),
         "files_write" => (|| {
             let (id, path, content) = (id()?, text("path")?, text("content")?);
