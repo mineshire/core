@@ -147,6 +147,7 @@ pub async fn begin(request: NewServer) -> Result<ServerMeta, String> {
         drive_waiting: Vec::new(),
         modpack: None,
         performance_keep: None,
+        timed_bans: vec![],
     };
     let body: Value = json!({
         "meta": record,

@@ -62,7 +62,8 @@ pub fn read_log(id: &str, relative: &str) -> Result<Vec<String>, String> {
     } else {
         file.take(MAX_LOG_BYTES).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
     }
-    Ok(String::from_utf8_lossy(&bytes).lines().map(str::to_string).collect())
+    let lines = String::from_utf8_lossy(&bytes).lines().map(str::to_string).collect();
+    Ok(if relative.starts_with("logs/") { crate::tps::without_answers(lines) } else { lines })
 }
 
 fn log_path(id: &str, relative: &str) -> Result<PathBuf, String> {

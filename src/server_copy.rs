@@ -19,6 +19,7 @@ pub fn duplicate(from: &str, id: &str, name: &str, port: u16) -> Result<(), Stri
         return Err("A server with this id already exists.".into());
     }
 
+    let _copying = super::runtime::copying(from)?;
     let staging = paths::cache_dir().join(format!("duplicate-{id}"));
     let _ = fs::remove_dir_all(&staging);
     let placed = importer::copy_dir(&paths::server_dir(from), &staging).and_then(|_| {

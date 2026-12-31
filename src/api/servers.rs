@@ -43,6 +43,14 @@ pub async fn call(command: &str, a: &Args) -> Option<Result<Value, String>> {
             Runtime::global().slot(&id).write_line(&line)?;
             reply(())
         })(),
+        "timed_bans" => a.get::<String>("id").and_then(|id| reply(crate::bans::list(&id)?)),
+        "ban_for" => match (a.get::<String>("id"), a.get::<String>("name"), a.get::<String>("reason"), a.get::<i64>("until")) {
+            (Ok(id), Ok(name), Ok(reason), Ok(until)) => match crate::rt::spawn_blocking(move || crate::bans::ban_for(&id, &name, &reason, until)).await {
+                Ok(done) => done.and_then(reply),
+                Err(e) => Err(e.to_string()),
+            },
+            (Err(e), ..) | (_, Err(e), ..) | (_, _, Err(e), _) | (.., Err(e)) => Err(e),
+        },
         "server_logs" => a.get::<String>("id").and_then(|id| reply(Runtime::global().find(&id).map(|slot| slot.logs()).unwrap_or_default())),
         "server_path" => a.get::<String>("id").and_then(|id| {
             meta::read(&id)?;

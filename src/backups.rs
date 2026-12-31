@@ -86,6 +86,7 @@ pub async fn create(app: Host, server_id: String, running: bool, protect: Option
     if !source.is_dir() {
         return Err("That server no longer exists.".into());
     }
+    let _copying = if running { None } else { Some(super::runtime::copying(&server_id)?) };
     let paused = if running {
         let id = server_id.clone();
         crate::rt::spawn_blocking(move || super::live_save::pause(&id)).await.map_err(|e| e.to_string())??

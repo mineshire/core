@@ -46,6 +46,7 @@ pub async fn run(app: Host, id: String, destination: String, running: bool) -> R
         return Err("Choose a place outside the server’s own folder.".into());
     }
 
+    let _copying = super::runtime::copying(&id)?;
     let top = folder_name(&settings.name);
     let key = id.clone();
     let finished = dest.clone();

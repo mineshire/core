@@ -39,6 +39,7 @@ pub fn adopt() -> usize {
         slot.line(&meta, "[Mineshire] Reeve restarted and found this server still running. Its earlier console lines are gone, and commands can’t be sent until the server is restarted.".into());
         crate::performance::record::begin(&meta);
         crate::performance::record::note(&meta.id, "ready", "");
+        *slot.meter() = Meter::begin(&meta);
         monitor::watch_usage(slot.clone(), meta.id.clone(), pid);
         let (slot, id) = (slot.clone(), meta.id.clone());
         std::thread::spawn(move || {

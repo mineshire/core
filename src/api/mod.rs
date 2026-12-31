@@ -51,7 +51,7 @@ pub async fn call(command: &str, args: Value) -> Result<Value, String> {
 pub fn supported() -> &'static [&'static str] {
     &[
         "list_servers", "system_memory", "system_usage", "local_address", "local_addresses", "server_states", "install_server", "install_cancel", "upgrade_server", "repair_server", "start_server",
-        "stop_server", "stop_when_empty", "kill_server", "send_command", "server_logs", "server_path", "server_java", "server_icon", "delete_server", "set_pinned", "server_update",
+        "stop_server", "stop_when_empty", "kill_server", "send_command", "timed_bans", "ban_for", "server_logs", "server_path", "server_java", "server_icon", "delete_server", "set_pinned", "server_update",
         "server_set_icon", "players_known", "player_info", "item_picture", "duplicate_server", "files_search", "files_list", "files_read",
         "files_read_image", "files_history", "files_history_read", "files_write", "files_delete", "files_download", "files_create", "files_zip", "files_rename",
         "files_move", "files_addon_list", "files_addon_hash", "files_addon_fingerprints", "logs_list", "logs_read", "logs_delete",

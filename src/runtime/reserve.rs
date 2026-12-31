@@ -1,19 +1,47 @@
 use super::*;
-use std::collections::HashSet;
+use std::collections::HashMap;
 
-static HELD: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+const CHANGING: usize = usize::MAX;
+const FREE_CHECK: Duration = Duration::from_secs(2);
+
+static HELD: LazyLock<Mutex<HashMap<String, usize>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn held() -> std::sync::MutexGuard<'static, HashMap<String, usize>> {
+    HELD.lock().unwrap_or_else(|p| p.into_inner())
+}
 
 #[derive(Debug)]
 pub struct Reserved(String);
 
 impl Drop for Reserved {
     fn drop(&mut self) {
-        HELD.lock().unwrap_or_else(|p| p.into_inner()).remove(&self.0);
+        held().remove(&self.0);
     }
 }
 
-pub(super) fn reserved(id: &str) -> bool {
-    HELD.lock().unwrap_or_else(|p| p.into_inner()).contains(id)
+#[derive(Debug)]
+pub struct Copying(String);
+
+impl Drop for Copying {
+    fn drop(&mut self) {
+        let mut held = held();
+        match held.get_mut(&self.0) {
+            Some(count) if *count > 1 => *count -= 1,
+            _ => {
+                held.remove(&self.0);
+            }
+        }
+    }
+}
+
+pub(super) fn why_held(id: &str) -> Option<&'static str> {
+    held().get(id).map(|count| {
+        if *count == CHANGING {
+            "This server’s files are being changed right now. Start it when that is done."
+        } else {
+            "This server’s files are being copied right now. Start it when the backup or copy is done."
+        }
+    })
 }
 
 pub fn reserve(id: &str) -> Result<Reserved, String> {
@@ -22,10 +50,35 @@ pub fn reserve(id: &str) -> Result<Reserved, String> {
     if live.status != Status::Stopped {
         return Err("Stop the server first.".into());
     }
-    if !HELD.lock().unwrap_or_else(|p| p.into_inner()).insert(id.to_string()) {
-        return Err("This server’s files are already being changed. Try again when that is done.".into());
-    }
+    let mut held = held();
+    match held.get(id) {
+        Some(&CHANGING) => return Err("This server’s files are already being changed. Try again when that is done.".into()),
+        Some(_) => return Err("This server’s files are being copied. Try again when the backup or copy is done.".into()),
+        None => held.insert(id.to_string(), CHANGING),
+    };
     Ok(Reserved(id.to_string()))
+}
+
+pub fn copying(id: &str) -> Result<Copying, String> {
+    let slot = Runtime::global().slot(id);
+    let live = slot.live.lock().unwrap_or_else(|p| p.into_inner());
+    if live.status != Status::Stopped {
+        return Err("Stop the server first.".into());
+    }
+    let mut held = held();
+    let count = held.entry(id.to_string()).or_insert(0);
+    if *count == CHANGING {
+        return Err("This server’s files are being changed. Try again when that is done.".into());
+    }
+    *count += 1;
+    Ok(Copying(id.to_string()))
+}
+
+pub fn wait_until_free(id: &str, most: Duration) {
+    let deadline = Instant::now() + most;
+    while (crate::cloud::busy(id) || why_held(id).is_some()) && Instant::now() < deadline {
+        std::thread::sleep(FREE_CHECK);
+    }
 }
 
 #[cfg(test)]
@@ -50,6 +103,22 @@ mod tests {
         drop(kept);
         assert!(crate::rt::block_on(start(id.clone())).unwrap_err().contains("missing"));
         drop(reserve(&id).unwrap());
+
+        let (first, second) = (copying(&id).unwrap(), copying(&id).unwrap());
+        drop(first);
+        assert!(reserve(&id).is_err());
+        assert!(crate::rt::block_on(start(id.clone())).unwrap_err().contains("being copied"));
+        let waiting = {
+            let id = id.clone();
+            std::thread::spawn(move || wait_until_free(&id, Duration::from_secs(30)))
+        };
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(!waiting.is_finished());
+        drop(second);
+        waiting.join().unwrap();
+        let kept = reserve(&id).unwrap();
+        assert!(copying(&id).is_err());
+        drop(kept);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

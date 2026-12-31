@@ -103,7 +103,10 @@ pub(super) fn moved(id: &str, from: &str, to: &str) {
     if !from.is_dir() {
         return;
     }
-    let _ = fs::remove_dir_all(&to);
+    let same = matches!((fs::canonicalize(&from), fs::canonicalize(&to)), (Ok(a), Ok(b)) if a == b);
+    if !same {
+        let _ = fs::remove_dir_all(&to);
+    }
     if let Some(parent) = to.parent() {
         let _ = fs::create_dir_all(parent);
     }
@@ -183,6 +186,15 @@ mod tests {
         assert_eq!(f.texts("settings/b.txt"), ["one"]);
         delete(&f.0, "settings").unwrap();
         assert!(f.texts("settings/b.txt").is_empty());
+    }
+
+    #[test]
+    fn versions_survive_a_rename_to_the_same_folder() {
+        let f = Fixture::new("same");
+        write_text(&f.0, "a.txt", "one").unwrap();
+        write_text(&f.0, "a.txt", "two").unwrap();
+        moved(&f.0, "a.txt", "a.txt");
+        assert_eq!(f.texts("a.txt"), ["one"]);
     }
 
     #[test]

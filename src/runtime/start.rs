@@ -4,6 +4,7 @@ use crate::events::ServerEvent;
 const RESTART_DELAY: Duration = Duration::from_secs(5);
 const CRASH_WINDOW: Duration = Duration::from_secs(600);
 const MAX_CRASHES: usize = 3;
+pub const LONGEST_WAIT: Duration = Duration::from_secs(3600);
 
 fn build_command(meta: &ServerMeta, java_path: Option<std::path::PathBuf>) -> Result<(Command, bool), String> {
     let dir = paths::server_dir(&meta.id);
@@ -46,8 +47,8 @@ pub async fn start(id: String) -> Result<(), String> {
         if crate::cloud::busy(&id) {
             return Err("This server is being backed up to the cloud. Start it when the backup is done.".into());
         }
-        if reserve::reserved(&id) {
-            return Err("This server’s files are being changed right now. Start it when that is done.".into());
+        if let Some(reason) = reserve::why_held(&id) {
+            return Err(reason.into());
         }
         if stop::closing() {
             return Err("Mineshire is closing, so no server can start now.".into());
@@ -125,6 +126,7 @@ async fn launch(slot: &Arc<Slot>, meta: &ServerMeta) -> Result<(), String> {
     if let Launch::Native { .. } = &meta.launch {
         make_runnable(meta);
     }
+    crate::bans::before_start(&meta.id);
     let (mut command, sandboxed) = build_command(meta, java_path)?;
     let mut child = command.spawn().map_err(|e| start_error(&e, meta))?;
 
@@ -143,6 +145,7 @@ async fn launch(slot: &Arc<Slot>, meta: &ServerMeta) -> Result<(), String> {
     if let Some(err) = child.stderr.take() {
         spawn_reader(slot.clone(), meta.clone(), err);
     }
+    *slot.meter() = Meter::begin(meta);
     monitor::watch_usage(slot.clone(), meta.id.clone(), pid);
 
     let (slot, meta) = (slot.clone(), meta.clone());
@@ -198,14 +201,19 @@ fn restart_after_crash(slot: &Arc<Slot>, meta: &ServerMeta, success: bool) -> bo
         return false;
     }
     slot.line(meta, "[Mineshire] Restarting in 5 seconds…".into());
-    let id = meta.id.clone();
+    let (id, meta) = (meta.id.clone(), meta.clone());
     let slot = slot.clone();
     std::thread::spawn(move || {
         std::thread::sleep(RESTART_DELAY);
+        wait_until_free(&id, LONGEST_WAIT);
         if *slot.stop_requested.lock().unwrap_or_else(|p| p.into_inner()) {
             return;
         }
-        let _ = crate::rt::block_on(start(id));
+        let Err(error) = crate::rt::block_on(start(id)) else { return };
+        if slot.status() == Status::Stopped {
+            empty::disarm(&slot);
+            slot.line(&meta, format!("[Mineshire] The server couldn’t restart. {error}"));
+        }
     });
     true
 }
@@ -232,6 +240,23 @@ mod tests {
             "restartOnCrash": true,
         }))
         .expect("test server")
+    }
+
+    #[test]
+    fn a_failed_restart_says_why_and_switches_the_empty_stop_off() {
+        let mut meta = meta_with(serde_json::json!({ "kind": "java", "args": ["nogui"] }));
+        meta.id = format!("restart-gone-{}", std::process::id());
+        let slot = Runtime::global().slot(&meta.id);
+        slot.update(|live| live.stop_when_empty = Some(1));
+        assert!(restart_after_crash(&slot, &meta, false));
+        let deadline = Instant::now() + RESTART_DELAY * 3;
+        while slot.live.lock().unwrap().stop_when_empty.is_some() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(slot.live.lock().unwrap().stop_when_empty.is_none());
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(slot.logs().iter().any(|line| line.contains("couldn’t restart")));
+        Runtime::global().forget(&meta.id);
     }
 
     #[test]

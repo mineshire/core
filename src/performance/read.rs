@@ -2,7 +2,7 @@ use serde::Serialize;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 
-use super::{path_of, STAMP};
+use super::{path_of, slow, STAMP};
 
 const MAX_POINTS: usize = 720;
 const MAX_EVENTS: usize = 500;
@@ -14,6 +14,7 @@ pub struct Sample {
     pub cpu: f32,
     pub memory_mb: u64,
     pub players: u32,
+    pub tps: Option<f32>,
 }
 
 #[derive(Serialize)]
@@ -53,6 +54,10 @@ pub struct Run {
     pub peak_players: u32,
     pub peak_players_at: u64,
     pub joins: u32,
+    pub average_tps: Option<f32>,
+    pub lowest_tps: Option<f32>,
+    pub lowest_tps_at: u64,
+    pub slow_ms: u64,
 }
 
 pub(super) fn time_of(stamp: &str) -> Option<u64> {
@@ -69,6 +74,7 @@ pub(super) fn sample_of(at: u64, rest: &str) -> Option<Sample> {
             "cpu" => sample.cpu = value.parse().ok()?,
             "memory" => sample.memory_mb = value.parse().ok()?,
             "players" => sample.players = value.parse().ok()?,
+            "tps" => sample.tps = value.parse().ok(),
             _ => {}
         }
     }
@@ -87,6 +93,7 @@ fn thin(samples: Vec<Sample>) -> Vec<Sample> {
             cpu: group.iter().map(|s| s.cpu).sum::<f32>() / group.len() as f32,
             memory_mb: group.iter().map(|s| s.memory_mb).max().unwrap_or(0),
             players: group.iter().map(|s| s.players).max().unwrap_or(0),
+            tps: group.iter().filter_map(|s| s.tps).reduce(f32::min),
         })
         .collect()
 }
@@ -165,6 +172,7 @@ pub fn parse(text: impl Iterator<Item = String>) -> Run {
             open.left = Some(end);
         }
     }
+    slow::add(&mut run, &samples);
     run.samples = thin(samples);
     run
 }

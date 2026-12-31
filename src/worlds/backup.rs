@@ -75,6 +75,11 @@ pub fn list_backups() -> Vec<WorldBackup> {
 }
 
 pub fn create(id: &str, name: &str, running: bool) -> Result<WorldBackup, String> {
+    let _copying = if running { None } else { Some(crate::runtime::copying(id)?) };
+    create_held(id, name, running)
+}
+
+pub(crate) fn create_held(id: &str, name: &str, running: bool) -> Result<WorldBackup, String> {
     let base = dir(id)?;
     require_world(&base, name)?;
     let paused = if running { crate::live_save::pause(id)? } else { None };

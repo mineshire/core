@@ -7,6 +7,7 @@ use crate::{meta, paths};
 
 mod busy;
 mod read;
+mod slow;
 pub mod record;
 
 pub use busy::{busy, Busy};
@@ -197,7 +198,7 @@ mod tests {
         record::begin(&server);
         record::note(&id, "ready", "");
         record::note(&id, "join", "Steve\n[x] crash");
-        record::usage(&id, 12.5, 1500 * 1024 * 1024, 1);
+        record::usage(&id, 12.5, 1500 * 1024 * 1024, 1, Some(12.34));
         let open = list(&id).unwrap();
         assert_eq!(open.len(), 1);
         assert!(open[0].live && !open[0].crashed);
@@ -211,6 +212,7 @@ mod tests {
         assert_eq!(run.memory_limit_mb, 2048);
         assert_eq!(run.peak_memory_mb, 1500);
         assert_eq!(run.joins, 1);
+        assert_eq!(run.lowest_tps, Some(12.3));
         assert!(run.crashed);
         assert_eq!(run.events.iter().find(|e| e.kind == "join").unwrap().detail, "Steve [x] crash");
         forget(&id);

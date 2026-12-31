@@ -7,6 +7,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::meta::{self, Launch, ServerMeta};
+use super::tps::Meter;
 use super::{java, monitor, paths, process};
 
 mod adopt;
@@ -18,8 +19,8 @@ mod stop;
 
 pub use adopt::adopt;
 pub use empty::stop_when_empty;
-pub use start::start;
-pub use reserve::{reserve, Reserved};
+pub use start::{start, LONGEST_WAIT};
+pub use reserve::{copying, reserve, wait_until_free, Copying, Reserved};
 pub use stop::{close, kill, stop, stop_all};
 
 const MAX_LOG_LINES: usize = 3000;
@@ -53,6 +54,7 @@ pub struct Slot {
     written: AtomicU64,
     stop_requested: Mutex<bool>,
     crashes: Mutex<Vec<Instant>>,
+    tps: Mutex<Meter>,
 }
 
 #[derive(Default, Clone)]
@@ -87,6 +89,7 @@ impl Runtime {
                     written: AtomicU64::new(0),
                     stop_requested: Mutex::new(false),
                     crashes: Mutex::new(vec![]),
+                    tps: Mutex::new(Meter::default()),
                 })
             })
             .clone()
@@ -163,7 +166,30 @@ impl Slot {
         self.written.fetch_add(1, Ordering::Relaxed);
     }
 
+    pub fn measure_tps(&self) -> Option<f32> {
+        let empty = {
+            let live = self.live.lock().unwrap_or_else(|p| p.into_inner());
+            if live.status != Status::Running {
+                return None;
+            }
+            live.players.is_empty()
+        };
+        let now = Instant::now();
+        let question = self.meter().due(now, empty);
+        if question.is_some_and(|q| self.write_line(q).is_err()) {
+            self.meter().unasked();
+        }
+        self.meter().value(now)
+    }
+
+    fn meter(&self) -> std::sync::MutexGuard<'_, Meter> {
+        self.tps.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
     pub fn line(self: &Arc<Self>, meta: &ServerMeta, line: String) {
+        if self.meter().takes(&line, Instant::now()) {
+            return;
+        }
         self.keep(line.clone());
         crate::events::emit("server://log", &serde_json::json!({ "id": meta.id, "line": line }));
         monitor::react(self, meta, &line);

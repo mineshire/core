@@ -156,6 +156,7 @@ pub(super) fn zip_folder(folders: &[(String, PathBuf)], dest: &Path) -> Result<(
 
 pub fn export(id: &str, name: &str, destination: &str, running: bool) -> Result<String, String> {
     require_stopped(running, "exporting a world")?;
+    let _copying = crate::runtime::copying(id)?;
     let base = dir(id)?;
     require_world(&base, name)?;
     let mut dest = PathBuf::from(destination);

@@ -140,7 +140,7 @@ pub fn world(id: &str, source: &Path, options: &WorldImport) -> Result<String, S
     }
 
     if options.backup && base.join(&current).join("level.dat").is_file() {
-        if let Err(error) = worlds::create(id, &current, false) {
+        if let Err(error) = worlds::create_held(id, &current, false) {
             let _ = fs::remove_dir_all(base.join(&staged));
             return Err(format!("Nothing was changed, because the backup failed: {error}"));
         }

@@ -84,6 +84,8 @@ pub struct ServerMeta {
     pub modpack: Option<ModpackRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub performance_keep: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub timed_bans: Vec<crate::bans::TimedBan>,
 }
 
 fn yes() -> bool {

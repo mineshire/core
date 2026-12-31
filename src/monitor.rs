@@ -30,12 +30,12 @@ fn patterns(bedrock: bool) -> &'static Patterns {
         JAVA.get_or_init(|| Patterns {
             ready: Regex::new(r#"Done \([^)]*\)! For help, type "help""#).unwrap(),
             joins: all(&[
-                r"(?:\]: |System chat: )([.*]?\w{1,16}) joined the game",
-                r"([.*]?\w{1,16})\[/[^\]]+\] logged in with entity id",
+                r"^[^<]*?(?:\]: |System chat: )([.*]?\w{1,16}) joined the game",
+                r"^[^<]*?\]: ([.*]?\w{1,16})\[/[^\]]+\] logged in with entity id",
             ]),
             leaves: all(&[
-                r"(?:\]: |System chat: )([.*]?\w{1,16}) left the game",
-                r"\]: ([.*]?\w{1,16}) lost connection:",
+                r"^[^<]*?(?:\]: |System chat: )([.*]?\w{1,16}) left the game",
+                r"^[^<]*?\]: ([.*]?\w{1,16}) lost connection:",
             ]),
         })
     }
@@ -117,7 +117,7 @@ pub fn watch_usage(slot: Arc<Slot>, id: String, pid: u32) {
                 let cpu = (process.cpu_usage() / cores).clamp(0.0, 100.0);
                 crate::events::emit("server://usage", &json!({ "id": id, "cpu": cpu, "memoryBytes": process.memory() }));
                 let players = slot.live.lock().unwrap_or_else(|p| p.into_inner()).players.len();
-                crate::performance::record::usage(&id, cpu, process.memory(), players);
+                crate::performance::record::usage(&id, cpu, process.memory(), players, slot.measure_tps());
             }
             std::thread::sleep(Duration::from_secs(2));
         }
@@ -141,6 +141,26 @@ mod tests {
         assert_eq!(joined("[12:00:00 INFO]: Steve joined the game").as_deref(), Some("Steve"));
         assert_eq!(left("[12:00:05 INFO]: Steve left the game").as_deref(), Some("Steve"));
         assert_eq!(left("[12:00:05 INFO]: Steve lost connection: Disconnected").as_deref(), Some("Steve"));
+    }
+
+    #[test]
+    fn chat_can_not_add_or_remove_a_player() {
+        for said in ["Bob joined the game", "]: Bob joined the game", "Bob[/1.2.3.4:5] logged in with entity id 1 at (0, 0, 0)", "]: Bob[/1] logged in with entity id 1"] {
+            assert_eq!(joined(&format!("[12:00:00] [Server thread/INFO]: <Eve> {said}")), None, "{said}");
+            assert_eq!(joined(&format!("[12:00:00 INFO]: [Not Secure] <Eve> {said}")), None, "{said}");
+        }
+        assert_eq!(left("[12:00:00 INFO]: <Eve> ]: Bob left the game"), None);
+        assert_eq!(left("[12:00:00 INFO]: <Eve> ]: Bob lost connection: Timed out"), None);
+    }
+
+    #[test]
+    fn every_kind_of_java_log_line_is_read() {
+        for start in ["[12:00:00] [Server thread/INFO]: ", "[12:00:00] [Server thread/INFO] [minecraft/MinecraftServer]: ", "[31Dec2026 12:00:00.123] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: "] {
+            assert_eq!(joined(&format!("{start}Steve joined the game")).as_deref(), Some("Steve"));
+            assert_eq!(joined(&format!("{start}Steve[/127.0.0.1:50000] logged in with entity id 41 at (0.0, 64.0, 0.0)")).as_deref(), Some("Steve"));
+            assert_eq!(left(&format!("{start}Steve left the game")).as_deref(), Some("Steve"));
+        }
+        assert_eq!(joined("[12:00:00] [Server thread/INFO]: System chat: Steve joined the game").as_deref(), Some("Steve"));
     }
 
     #[test]

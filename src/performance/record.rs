@@ -49,8 +49,9 @@ pub fn note(id: &str, kind: &str, detail: &str) {
     }
 }
 
-pub fn usage(id: &str, cpu: f32, memory_bytes: u64, players: usize) {
-    write(id, &format!("usage cpu={cpu:.1} memory={} players={players}", memory_bytes / (1024 * 1024)));
+pub fn usage(id: &str, cpu: f32, memory_bytes: u64, players: usize, tps: Option<f32>) {
+    let tps = tps.map_or(String::new(), |tps| format!(" tps={tps:.1}"));
+    write(id, &format!("usage cpu={cpu:.1} memory={} players={players}{tps}", memory_bytes / (1024 * 1024)));
 }
 
 pub fn end(id: &str, crashed: bool) {

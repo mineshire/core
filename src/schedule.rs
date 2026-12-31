@@ -121,6 +121,7 @@ pub fn watch(start: Starter) {
         let mut fired: HashMap<String, String> = HashMap::new();
         loop {
             std::thread::sleep(Duration::from_secs(30));
+            crate::bans::lift_ended();
             let now = chrono::Local::now();
             for server in meta::list() {
                 for entry in server.schedules.iter().filter(|s| s.enabled) {
@@ -249,6 +250,7 @@ fn fire(start: &Starter, server_id: &str, action: &str, text: Option<&str>) {
                     std::thread::sleep(Duration::from_secs(2));
                 }
                 std::thread::sleep(Duration::from_secs(3));
+                crate::runtime::wait_until_free(&id, crate::runtime::LONGEST_WAIT);
                 start(id);
             });
         }
@@ -256,6 +258,7 @@ fn fire(start: &Starter, server_id: &str, action: &str, text: Option<&str>) {
             let _ = crate::runtime::stop(server_id);
         }
         "start" if !running => {
+            crate::runtime::wait_until_free(server_id, crate::runtime::LONGEST_WAIT);
             start(server_id.to_string());
         }
         "backup" | "world-backup" => {
